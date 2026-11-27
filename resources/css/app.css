@@ -1,0 +1,191 @@
+@import 'tailwindcss';
+
+/* =========================================================
+   TAILWIND SOURCE DETECTION
+   ========================================================= */
+
+@source "../views/**/*.blade.php";
+@source "../../app/Livewire/**/*.php";
+@source "../../app/View/Components/**/*.php";
+
+@source "../../vendor/laravel/framework/src/Illuminate/Pagination/resources/views/*.blade.php";
+@source "../../storage/framework/views/*.php";
+
+/* =========================================================
+   TUT.EDU DESIGN SYSTEM
+   Modern Clean Tech
+   ========================================================= */
+
+@theme {
+    /* Typography */
+    --font-sans: 'Instrument Sans', ui-sans-serif, system-ui, sans-serif,
+        'Apple Color Emoji', 'Segoe UI Emoji', 'Segoe UI Symbol', 'Noto Color Emoji';
+    --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+
+    /* Brand colors */
+    --color-tut-primary: #1E45FB;
+    --color-tut-primary-hover: #1537DB;
+    --color-tut-primary-soft: #EEF2FF;
+    --color-tut-accent: #CDF22B;
+    --color-tut-accent-hover: #BFE619;
+    --color-tut-accent-soft: #F4FCD4;
+
+    /* Neutral colors */
+    --color-tut-background: #FDFBF7;
+    --color-tut-surface: #FFFFFF;
+    --color-tut-surface-subtle: #F5F3EC;
+    --color-tut-ink: #171717;
+    --color-tut-ink-soft: #334155;
+    --color-tut-muted: #64748B;
+    --color-tut-border: #E5E7EB;
+    --color-tut-border-strong: #CBD5E1;
+
+    /* Semantic colors */
+    --color-tut-success: #16A34A;
+    --color-tut-success-soft: #ECFDF5;
+    --color-tut-warning: #D97706;
+    --color-tut-warning-soft: #FFFBEB;
+    --color-tut-danger: #DC2626;
+    --color-tut-danger-soft: #FEF2F2;
+
+    /* Border radius */
+    --radius-tut-sm: 0.5rem;
+    --radius-tut-md: 0.75rem;
+    --radius-tut-card: 1rem;
+    --radius-tut-lg: 1.5rem;
+
+    /* Shadows */
+    --shadow-tut-xs: 0 1px 2px rgb(15 23 42 / 0.04);
+    --shadow-tut-soft: 0 4px 20px rgb(15 23 42 / 0.05);
+    --shadow-tut-card: 0 10px 30px -5px rgb(15 23 42 / 0.06), 0 4px 10px -4px rgb(15 23 42 / 0.03);
+    --shadow-tut-primary: 0 8px 20px -4px rgb(30 69 251 / 0.28);
+}
+
+/* =========================================================
+   GLOBAL BASE STYLES
+   ========================================================= */
+
+@layer base {
+    html {
+        scroll-behavior: smooth;
+    }
+
+    body {
+        min-height: 100vh;
+        margin: 0;
+        background-color: var(--color-tut-background);
+        color: var(--color-tut-ink);
+        font-family: var(--font-sans);
+        text-rendering: optimizeLegibility;
+        -webkit-font-smoothing: antialiased;
+        -moz-osx-font-smoothing: grayscale;
+    }
+
+    button,
+    input,
+    textarea,
+    select {
+        font: inherit;
+    }
+
+    button:not(:disabled),
+    [role="button"]:not([aria-disabled="true"]) {
+        cursor: pointer;
+    }
+
+    ::selection {
+        background-color: var(--color-tut-accent);
+        color: var(--color-tut-ink);
+    }
+
+    [x-cloak] {
+        display: none !important;
+    }
+}
+
+/* =========================================================
+   REUSABLE COMPONENT UTILITIES
+   ========================================================= */
+
+@layer components {
+
+    /* Containers */
+    .tut-container {
+        @apply mx-auto w-full max-w-7xl px-4 sm:px-6 lg:px-8;
+    }
+
+    /* Cards & Surfaces */
+    .tut-card {
+        @apply rounded-tut-card border border-tut-border bg-tut-surface shadow-tut-soft;
+    }
+
+    .tut-card-interactive {
+        @apply rounded-tut-card border border-tut-border bg-tut-surface shadow-tut-soft transition-all duration-200 hover:-translate-y-0.5 hover:border-tut-primary/30 hover:shadow-tut-card;
+    }
+
+    /* Hero Brand Surface (subtle tech grid) */
+    .tut-hero-surface,
+    .bg-tut-hero-surface {
+        background-color: var(--color-tut-primary);
+        background-image:
+            radial-gradient(circle at 85% 15%, rgb(205 242 43 / 0.18), transparent 42%),
+            linear-gradient(to right, rgb(255 255 255 / 0.06) 1px, transparent 1px),
+            linear-gradient(to bottom, rgb(255 255 255 / 0.06) 1px, transparent 1px);
+        background-size: 100% 100%, 32px 32px, 32px 32px;
+    }
+
+    /* Buttons */
+    .tut-btn {
+        @apply inline-flex items-center justify-center gap-2 rounded-tut-md px-4 py-2.5 text-sm font-semibold transition-all duration-150 focus:outline-none focus:ring-2 focus:ring-tut-primary/30 focus:ring-offset-2 disabled:pointer-events-none disabled:opacity-50;
+    }
+
+    .tut-btn-primary {
+        @apply inline-flex items-center justify-center gap-2 rounded-tut-md bg-tut-primary px-4 py-2.5 text-sm font-semibold text-white shadow-tut-primary transition-all duration-150 hover:bg-tut-primary-hover focus:outline-none focus:ring-2 focus:ring-tut-primary/40 focus:ring-offset-2 disabled:pointer-events-none disabled:opacity-50;
+    }
+
+    .tut-btn-accent {
+        @apply inline-flex items-center justify-center gap-2 rounded-tut-md bg-tut-accent px-4 py-2.5 text-sm font-semibold text-tut-ink shadow-tut-xs transition-all duration-150 hover:bg-tut-accent-hover focus:outline-none focus:ring-2 focus:ring-tut-primary/30 focus:ring-offset-2 disabled:pointer-events-none disabled:opacity-50;
+    }
+
+    .tut-btn-secondary {
+        @apply inline-flex items-center justify-center gap-2 rounded-tut-md border border-tut-border bg-tut-surface px-4 py-2.5 text-sm font-semibold text-tut-ink shadow-tut-xs transition-all duration-150 hover:border-tut-border-strong hover:bg-tut-surface-subtle focus:outline-none focus:ring-2 focus:ring-tut-primary/20 focus:ring-offset-2 disabled:pointer-events-none disabled:opacity-50;
+    }
+
+    .tut-btn-ghost {
+        @apply inline-flex items-center justify-center gap-2 rounded-tut-md px-3.5 py-2 text-sm font-medium text-tut-ink-soft transition-colors duration-150 hover:bg-tut-surface-subtle hover:text-tut-ink focus:outline-none focus:ring-2 focus:ring-tut-primary/20;
+    }
+
+    .tut-btn-danger {
+        @apply inline-flex items-center justify-center gap-2 rounded-tut-md bg-tut-danger px-4 py-2.5 text-sm font-semibold text-white shadow-tut-xs transition-all duration-150 hover:bg-red-700 focus:outline-none focus:ring-2 focus:ring-red-500/30 focus:ring-offset-2 disabled:pointer-events-none disabled:opacity-50;
+    }
+
+    /* Form Controls */
+    .tut-label {
+        @apply mb-1.5 block text-xs font-semibold uppercase tracking-wide text-tut-muted;
+    }
+
+    .tut-input {
+        @apply w-full rounded-tut-md border border-tut-border bg-tut-surface px-3.5 py-2.5 text-sm text-tut-ink shadow-tut-xs transition-all duration-150 placeholder:text-tut-muted/70 focus:border-tut-primary focus:outline-none focus:ring-4 focus:ring-tut-primary/10 disabled:bg-tut-surface-subtle disabled:text-tut-muted;
+    }
+
+    /* Badges & Eyebrows */
+    .tut-eyebrow {
+        @apply inline-flex items-center gap-1.5 font-mono text-xs font-semibold uppercase tracking-wider text-tut-primary;
+    }
+
+    .tut-badge {
+        @apply inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-semibold;
+    }
+
+    .tut-badge-neutral {
+        @apply inline-flex items-center gap-1 rounded-full border border-tut-border bg-tut-surface-subtle px-2.5 py-0.5 text-xs font-medium text-tut-ink-soft;
+    }
+
+    .tut-badge-primary {
+        @apply inline-flex items-center gap-1 rounded-full bg-tut-primary-soft px-2.5 py-0.5 text-xs font-semibold text-tut-primary;
+    }
+
+    .tut-badge-accent {
+        @apply inline-flex items-center gap-1 rounded-full bg-tut-accent px-2.5 py-0.5 text-xs font-semibold text-tut-ink;
+    }
+}

@@ -1,0 +1,67 @@
+﻿INVENTARIS TUT.EDU - UI/UX
+Project: C:\Users\harti\Herd\tut_edu
+
+===== resources/views =====
+resources\views\welcome.blade.php
+resources\views\admin\dashboard.blade.php
+resources\views\admin\reports\analytics-pdf.blade.php
+resources\views\components\creator-attribution.blade.php
+resources\views\components\dashboard.blade.php
+resources\views\components\official-badge.blade.php
+resources\views\components\admin\categories\index.blade.php
+resources\views\components\admin\comments\index.blade.php
+resources\views\components\admin\courses\curriculum.blade.php
+resources\views\components\admin\courses\history.blade.php
+resources\views\components\admin\courses\index.blade.php
+resources\views\components\admin\courses\review.blade.php
+resources\views\components\admin\courses\show-review.blade.php
+resources\views\components\admin\courses\quizzes\builder.blade.php
+resources\views\components\admin\courses\quizzes\index.blade.php
+resources\views\components\admin\courses\quizzes\preview.blade.php
+resources\views\components\admin\official-classes\index.blade.php
+resources\views\components\admin\users\index.blade.php
+resources\views\components\admin\users\show.blade.php
+resources\views\components\auth\⚡login.blade.php
+resources\views\components\auth\⚡register.blade.php
+resources\views\components\courses\create.blade.php
+resources\views\components\courses\curriculum.blade.php
+resources\views\components\courses\index.blade.php
+resources\views\components\courses\my-classes.blade.php
+resources\views\components\courses\quizzes.blade.php
+resources\views\components\courses\show.blade.php
+resources\views\components\learning\quiz-history.blade.php
+resources\views\components\learning\quiz-review.blade.php
+resources\views\components\learning\quiz.blade.php
+resources\views\components\learning\show.blade.php
+resources\views\components\learning\tut-ai.blade.php
+resources\views\components\profile\certificates.blade.php
+resources\views\components\profile\settings.blade.php
+resources\views\components\profile\show.blade.php
+resources\views\layouts\app.blade.php
+
+===== resources/css =====
+resources\css\app.css
+
+===== resources/js =====
+resources\js\app.js
+
+===== routes =====
+routes\console.php
+routes\web.php
+
+===== FRONTEND CONFIGURATION =====
+package.json
+vite.config.js
+routes/web.php
+
+===== LARAVEL ROUTES =====
+
+ GET|HEAD / .. 
+ GET|HEAD admin .. admin.dashboard
+ GET|HEAD admin/analytics/export admin.analytics.export ÔÇ║ routes/web.phpÔÇª
+ GET|HEAD admin/analytics/export-pdf admin.analytics.export-pdf ÔÇ║ routesÔÇª
+ GET|HEAD profile/{username}/certificates/{certificate} profile.certificÔÇª
+
+ Showing [5] routes
+
+
