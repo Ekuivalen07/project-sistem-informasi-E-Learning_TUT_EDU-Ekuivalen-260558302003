@@ -109,6 +109,36 @@
 
 @layer components {
 
+    .tut-markdown h1,
+    .tut-markdown h2,
+    .tut-markdown h3 {
+        @apply mt-4 font-bold tracking-tight text-tut-ink;
+    }
+    .tut-markdown h3 {
+        @apply text-base;
+    }
+    .tut-markdown strong {
+        @apply font-semibold text-tut-ink;
+    }
+    .tut-markdown ul {
+        @apply list-disc space-y-1 pl-5;
+    }
+    .tut-markdown ol {
+        @apply list-decimal space-y-1 pl-5;
+    }
+    .tut-markdown hr {
+        @apply my-4 border-tut-border;
+    }
+    .tut-markdown code {
+        @apply rounded bg-tut-surface-subtle px-1.5 py-0.5 font-mono text-xs text-tut-primary;
+    }
+    .tut-markdown pre {
+        @apply overflow-x-auto rounded-xl border border-slate-800 bg-slate-950 p-4 font-mono text-xs leading-relaxed text-slate-100;
+    }
+    .tut-markdown pre code {
+        @apply bg-transparent p-0 text-slate-100;
+    }
+
     /* Containers */
     .tut-container {
         @apply mx-auto w-full max-w-7xl px-4 sm:px-6 lg:px-8;

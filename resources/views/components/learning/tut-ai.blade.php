@@ -5,6 +5,7 @@ use App\Models\Course;
 use App\Models\Lesson;
 use App\Services\GeminiChatService;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Str;
 use Livewire\Attributes\Layout;
 use Livewire\Attributes\Locked;
 use Livewire\Attributes\Title;
@@ -20,6 +21,8 @@ class extends Component {
 
     #[Locked]
     public ?int $contextLessonId = null;
+
+    public bool $freshCanvas = false;
 
     public string $question = '';
 
@@ -56,6 +59,15 @@ class extends Component {
         }
     }
 
+    public function startNewChat(): void
+    {
+        abort_unless(Auth::check(), 403);
+
+        $this->selectedConversationId = null;
+        $this->freshCanvas = true;
+        $this->errorMessage = null;
+    }
+
     public function selectConversation(int $conversationId): void
     {
         abort_unless(Auth::check(), 403);
@@ -66,7 +78,9 @@ class extends Component {
             ->firstOrFail();
 
         $this->selectedConversationId = (int) $conversation->id;
+        $this->freshCanvas = false;
         $this->errorMessage = null;
+        $this->dispatch('tut-ai-scroll-bottom');
     }
 
     public function showAllConversations(): void
@@ -74,7 +88,9 @@ class extends Component {
         abort_unless(Auth::check(), 403);
 
         $this->selectedConversationId = null;
+        $this->freshCanvas = false;
         $this->errorMessage = null;
+        $this->dispatch('tut-ai-scroll-bottom');
     }
 
     public function usePromptTemplate(string $type): void
@@ -179,18 +195,20 @@ class extends Component {
             return;
         }
 
-        $saved = AiConversation::create([
+        AiConversation::create([
             'user_id' => (int) Auth::id(),
             'question' => $validated['question'],
             'answer' => $result['answer'],
             'created_at' => now(),
         ]);
 
-        $this->selectedConversationId = (int) $saved->id;
+        // Tampilkan seluruh alur chat agar terasa seperti ruang obrolan kontinu
+        $this->selectedConversationId = null;
+        $this->freshCanvas = false;
         $this->reset('question');
         $this->resetErrorBag('question');
 
-        session()->flash('ai_success', 'TUT AI berhasil menjawab pertanyaanmu!');
+        $this->dispatch('tut-ai-scroll-bottom');
     }
 
     public function render()
@@ -211,6 +229,8 @@ class extends Component {
             ? collect([$selectedConversation])
             : $historyList->reverse()->values();
 
+        $isWelcomeState = $this->freshCanvas || $historyList->isEmpty();
+
         $contextCourse = $this->contextCourseId !== null
             ? Course::find($this->contextCourseId)
             : null;
@@ -219,160 +239,302 @@ class extends Component {
             'historyList' => $historyList,
             'selectedConversation' => $selectedConversation,
             'displayedConversations' => $displayedConversations,
+            'isWelcomeState' => $isWelcomeState,
             'contextCourse' => $contextCourse,
         ]);
     }
 };
 ?>
 
-<div class="min-h-screen bg-tut-background text-tut-ink">
+<div
+    x-data="{
+        sidebarOpen: false,
+        showScrollBtn: false,
+        scrollToBottom(smooth = true) {
+            this.$nextTick(() => {
+                const el = this.$refs.chatScroll;
+                if (el) {
+                    el.scrollTo({
+                        top: el.scrollHeight,
+                        behavior: smooth ? 'smooth' : 'auto',
+                    });
+                }
+            });
+        },
+        handleScroll() {
+            const el = this.$refs.chatScroll;
+            if (!el) return;
+            this.showScrollBtn = (el.scrollHeight - el.scrollTop - el.clientHeight) > 160;
+        },
+        resizeTextarea(el) {
+            el.style.height = 'auto';
+            el.style.height = Math.min(el.scrollHeight, 180) + 'px';
+        }
+    }"
+    x-init="scrollToBottom(false)"
+    @tut-ai-scroll-bottom.window="scrollToBottom(true)"
+    class="flex min-h-screen flex-col bg-tut-background text-tut-ink"
+>
     <x-user-navbar />
 
-    <main class="tut-container py-6 sm:py-8">
-        {{-- BACK TO LESSON CONTEXT BAR --}}
-        @if ($contextCourse)
-            <div class="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-tut-card border border-tut-primary/20 bg-tut-primary-soft/70 px-4 py-3">
-                <div class="flex items-center gap-2.5 text-xs">
-                    <span class="rounded-md bg-tut-primary px-2 py-0.5 font-mono font-semibold text-white">Konteks Kelas</span>
-                    <span class="font-semibold text-tut-ink">{{ $contextCourse->title }}</span>
-                </div>
+    {{-- FULL-HEIGHT CHAT SHELL --}}
+    <div class="relative flex h-[calc(100vh-4rem)] overflow-hidden">
 
-                <a
-                    href="{{ route('learning.show', array_filter(['course' => $contextCourse->id, 'lesson' => $contextLessonId])) }}"
-                    class="inline-flex items-center gap-1.5 text-xs font-semibold text-tut-primary hover:underline"
+        {{-- MOBILE SIDEBAR BACKDROP --}}
+        <div
+            x-cloak
+            x-show="sidebarOpen"
+            x-transition.opacity
+            @click="sidebarOpen = false"
+            class="fixed inset-0 z-30 bg-slate-950/40 backdrop-blur-xs lg:hidden"
+        ></div>
+
+        {{-- LEFT SIDEBAR (RIWAYAT PERCAKAPAN) --}}
+        <aside
+            :class="sidebarOpen ? 'translate-x-0' : '-translate-x-full lg:translate-x-0'"
+            class="fixed inset-y-0 left-0 top-16 z-40 flex w-72 shrink-0 flex-col border-r border-tut-border bg-tut-surface transition-transform duration-200 lg:static lg:top-0 lg:z-auto"
+        >
+            {{-- SIDEBAR HEADER ACTIONS --}}
+            <div class="space-y-2 border-b border-tut-border p-3.5">
+                <button
+                    type="button"
+                    wire:click="startNewChat"
+                    @click="sidebarOpen = false"
+                    class="flex w-full items-center gap-2.5 rounded-xl bg-tut-primary px-3.5 py-2.5 text-xs font-semibold text-white shadow-tut-xs transition-colors hover:bg-tut-primary-hover"
                 >
-                    <svg class="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
-                        <path stroke-linecap="round" stroke-linejoin="round" d="M10.5 19.5L3 12m0 0l7.5-7.5M3 12h18" />
+                    <svg class="h-4 w-4 text-tut-accent" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.2">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M16.862 4.487l1.687-1.688a1.875 1.875 0 112.652 2.652L10.582 16.07a4.5 4.5 0 01-1.897 1.13L6 18l.8-2.685a4.5 4.5 0 011.13-1.897l8.932-8.931z" />
                     </svg>
-                    <span>Kembali ke Ruang Belajar</span>
-                </a>
+                    <span>Tanya Baru</span>
+                </button>
+
+                @if ($historyList->isNotEmpty())
+                    <button
+                        type="button"
+                        wire:click="showAllConversations"
+                        @click="sidebarOpen = false"
+                        class="flex w-full items-center justify-between rounded-xl px-3 py-2 text-xs font-semibold transition-colors {{ ! $isWelcomeState && ! $selectedConversation ? 'bg-tut-primary-soft text-tut-primary' : 'text-tut-ink-soft hover:bg-tut-surface-subtle hover:text-tut-ink' }}"
+                    >
+                        <span class="flex items-center gap-2">
+                            <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8">
+                                <path stroke-linecap="round" stroke-linejoin="round" d="M20.25 8.511c.884.284 1.5 1.128 1.5 2.097v4.286c0 1.136-.847 2.1-1.98 2.193-.34.027-.68.052-1.02.072v3.091l-3-3c-1.354 0-2.694-.055-4.02-.163a2.115 2.115 0 01-.825-.242m9.345-8.334a2.126 2.126 0 00-.476-.095 48.64 48.64 0 00-8.048 0c-1.131.094-1.976 1.057-1.976 2.192v4.286c0 .837.46 1.58 1.155 1.951m9.345-8.334V6.637c0-1.621-1.152-3.026-2.76-3.235A48.455 48.455 0 0011.25 3c-2.115 0-4.198.137-6.24.402-1.608.209-2.76 1.614-2.76 3.235v6.226c0 1.621 1.152 3.026 2.76 3.235.577.075 1.157.14 1.74.194V21l4.155-4.155" />
+                            </svg>
+                            <span>Semua Obrolan</span>
+                        </span>
+                        <span class="rounded-full bg-tut-surface px-2 py-0.5 font-mono text-[10px] text-tut-muted ring-1 ring-tut-border">
+                            {{ $historyList->count() }}
+                        </span>
+                    </button>
+                @endif
             </div>
-        @endif
 
-        {{-- HERO BANNER (DARK TECH AI IDENTITY) --}}
-        <section class="relative overflow-hidden rounded-tut-lg bg-slate-950 p-6 text-white shadow-tut-card sm:p-8">
-            <div
-                aria-hidden="true"
-                class="pointer-events-none absolute inset-0 opacity-30"
-                style="background-image: radial-gradient(circle at 85% 20%, rgba(205, 242, 43, 0.25), transparent 45%), radial-gradient(circle at 15% 85%, rgba(30, 69, 251, 0.35), transparent 45%);"
-            ></div>
+            {{-- CONTEXT COURSE LINK (JIKA DIBUKA DARI RUANG BELAJAR) --}}
+            @if ($contextCourse)
+                <div class="border-b border-tut-border bg-tut-primary-soft/50 p-3">
+                    <p class="font-mono text-[10px] font-semibold uppercase tracking-wider text-tut-primary">
+                        Konteks Kelas
+                    </p>
+                    <p class="mt-0.5 line-clamp-1 text-xs font-semibold text-tut-ink">
+                        {{ $contextCourse->title }}
+                    </p>
+                    <a
+                        href="{{ route('learning.show', array_filter(['course' => $contextCourse->id, 'lesson' => $contextLessonId])) }}"
+                        class="mt-1.5 inline-flex items-center gap-1 text-[11px] font-semibold text-tut-primary hover:underline"
+                    >
+                        &larr; Kembali ke Ruang Belajar
+                    </a>
+                </div>
+            @endif
 
-            <div class="relative z-10 flex flex-col justify-between gap-6 lg:flex-row lg:items-center">
-                <div class="max-w-2xl">
-                    <div class="flex flex-wrap items-center gap-2">
-                        <span class="inline-flex items-center gap-1.5 rounded-full bg-tut-accent px-3 py-1 text-[11px] font-semibold text-tut-ink">
+            {{-- HISTORY LIST --}}
+            <div class="flex items-center justify-between px-4 pt-3.5 pb-1.5">
+                <span class="font-mono text-[10px] font-semibold uppercase tracking-widest text-tut-muted">
+                    Riwayat
+                </span>
+                <span class="text-[10px] text-tut-muted">{{ $historyList->count() }} pesan</span>
+            </div>
+
+            <div id="ai-history-list" class="flex-1 space-y-1 overflow-y-auto px-2.5 pb-4">
+                @forelse ($historyList as $historyItem)
+                    @php
+                        $isSelectedChat = $selectedConversation?->id === $historyItem->id;
+                        $plainPreview = trim(strip_tags(Str::markdown((string) $historyItem->answer)));
+                    @endphp
+                    <button
+                        type="button"
+                        wire:key="ai-history-{{ $historyItem->id }}"
+                        wire:click="selectConversation({{ $historyItem->id }})"
+                        @click="sidebarOpen = false"
+                        class="group block w-full rounded-xl px-3 py-2.5 text-left transition-colors {{ $isSelectedChat ? 'bg-tut-primary-soft text-tut-primary' : 'text-tut-ink-soft hover:bg-tut-surface-subtle hover:text-tut-ink' }}"
+                    >
+                        <p class="truncate text-xs {{ $isSelectedChat ? 'font-semibold text-tut-primary' : 'font-medium text-tut-ink' }}">
+                            {{ Str::limit($historyItem->question, 44) }}
+                        </p>
+                        <div class="mt-0.5 flex items-center justify-between gap-2">
+                            <p class="truncate text-[11px] text-tut-muted">
+                                {{ Str::limit($plainPreview, 34) }}
+                            </p>
+                            <span class="shrink-0 font-mono text-[10px] text-tut-muted/80">
+                                {{ $historyItem->created_at?->format('d/m') }}
+                            </span>
+                        </div>
+                    </button>
+                @empty
+                    <div class="px-3 py-8 text-center">
+                        <p class="text-xs font-medium text-tut-muted">Belum ada riwayat obrolan.</p>
+                    </div>
+                @endforelse
+            </div>
+
+            {{-- SIDEBAR FOOTER --}}
+            <div class="border-t border-tut-border bg-tut-background/60 px-4 py-3">
+                <div class="flex items-center gap-2.5">
+                    <span class="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-slate-950 font-mono text-[10px] font-bold text-tut-accent">
+                        AI
+                    </span>
+                    <div class="min-w-0">
+                        <p class="truncate text-xs font-bold text-tut-ink">TUT AI Assistant</p>
+                        <p class="truncate text-[10px] text-tut-muted">IT Concepts · Error · Debug</p>
+                    </div>
+                </div>
+            </div>
+        </aside>
+
+        {{-- MAIN CHAT WORKSPACE --}}
+        <section class="relative flex min-w-0 flex-1 flex-col bg-tut-background">
+
+            {{-- SUB-TOPBAR (MOBILE MENU + CONTEXT / FILTER INDICATOR) --}}
+            <div class="flex shrink-0 items-center justify-between gap-3 border-b border-tut-border/70 bg-tut-background/90 px-4 py-2.5 backdrop-blur-sm sm:px-6">
+                <div class="flex items-center gap-2.5">
+                    <button
+                        type="button"
+                        @click="sidebarOpen = true"
+                        class="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-tut-border bg-tut-surface text-tut-ink-soft hover:bg-tut-surface-subtle lg:hidden"
+                        aria-label="Buka riwayat percakapan"
+                    >
+                        <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M3.75 6.75h16.5M3.75 12h16.5m-16.5 5.25H12" />
+                        </svg>
+                    </button>
+
+                    <div class="flex items-center gap-2">
+                        <span class="flex h-6 w-6 items-center justify-center rounded-md bg-slate-950 text-tut-accent">
                             <svg class="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
                                 <path stroke-linecap="round" stroke-linejoin="round" d="M9.813 15.904L9 18.75l-.813-2.846a4.5 4.5 0 00-3.09-3.09L2.25 12l2.846-.813a4.5 4.5 0 003.09-3.09L9 5.25l.813 2.846a4.5 4.5 0 003.09 3.09L15.75 12l-2.846.813a4.5 4.5 0 00-3.09 3.09z" />
                             </svg>
-                            AI Learning Assistant
                         </span>
-
-                        <span class="rounded-full bg-white/10 px-3 py-1 font-mono text-[11px] text-slate-300 ring-1 ring-inset ring-white/15">
-                            Concepts · Error Explanation · Debugging
+                        <span class="text-sm font-bold text-tut-ink">TUT AI</span>
+                        <span class="hidden rounded-full bg-tut-accent px-2 py-0.5 font-mono text-[10px] font-semibold text-tut-ink sm:inline-block">
+                            IT Assistant
                         </span>
                     </div>
-
-                    <h1 class="mt-4 text-2xl font-bold tracking-tight sm:text-3xl">
-                        TUT AI — Asisten Belajar IT
-                    </h1>
-
-                    <p class="mt-2 text-sm leading-relaxed text-slate-300">
-                        Tanyakan konsep pemrograman, analisis pesan error, atau minta saran debugging. Seluruh riwayat percakapan tersimpan otomatis khusus untuk akunmu.
-                    </p>
                 </div>
 
-                <div class="inline-flex w-fit items-center gap-3 rounded-xl bg-white/10 px-4 py-3 ring-1 ring-inset ring-white/15 backdrop-blur-sm">
-                    <div class="flex h-10 w-10 items-center justify-center rounded-lg bg-tut-accent font-mono text-sm font-bold text-tut-ink">
-                        {{ $historyList->count() }}
-                    </div>
-                    <div class="text-xs leading-tight">
-                        <p class="font-semibold text-white">Riwayat Tersimpan</p>
-                        <p class="mt-0.5 text-slate-300">Percakapan aktif</p>
-                    </div>
-                </div>
-            </div>
-        </section>
-
-        {{-- WORKSPACE GRID --}}
-        <div class="mt-6 grid items-start gap-6 lg:grid-cols-12">
-
-            {{-- SIDEBAR RIWAYAT PERCAKAPAN --}}
-            <aside class="tut-card overflow-hidden lg:sticky lg:top-20 lg:col-span-4 xl:col-span-3">
-                <div class="flex items-center justify-between gap-2 border-b border-tut-border bg-tut-surface-subtle/60 px-4 py-3.5">
-                    <div class="min-w-0">
-                        <h2 class="text-sm font-bold text-tut-ink">Riwayat Percakapan</h2>
-                        <p class="truncate text-[11px] text-tut-muted">{{ auth()->user()->name }}</p>
-                    </div>
-
+                <div class="flex items-center gap-2">
                     @if ($selectedConversation)
+                        <span class="hidden text-xs text-tut-muted sm:inline">
+                            Fokus 1 pesan ({{ $selectedConversation->created_at?->format('d M, H:i') }})
+                        </span>
                         <button
                             type="button"
                             wire:click="showAllConversations"
-                            class="shrink-0 rounded-lg border border-tut-border bg-tut-surface px-2.5 py-1 text-[11px] font-semibold text-tut-primary transition-colors hover:bg-tut-primary-soft"
+                            class="rounded-full border border-tut-border bg-tut-surface px-3 py-1 text-xs font-semibold text-tut-primary transition-colors hover:bg-tut-primary-soft"
                         >
-                            Semua
+                            Lihat Semua Obrolan
                         </button>
+                    @elseif (! $isWelcomeState && $historyList->isNotEmpty())
+                        <span class="font-mono text-[11px] text-tut-muted">
+                            Konteks 5 pesan terakhir aktif
+                        </span>
                     @endif
                 </div>
+            </div>
 
-                <div id="ai-history-list" class="max-h-[65vh] divide-y divide-tut-border overflow-y-auto">
-                    @forelse ($historyList as $historyItem)
-                        @php
-                            $isSelectedChat = $selectedConversation?->id === $historyItem->id;
-                        @endphp
-                        <button
-                            type="button"
-                            wire:key="ai-history-{{ $historyItem->id }}"
-                            wire:click="selectConversation({{ $historyItem->id }})"
-                            class="block w-full px-4 py-3.5 text-left transition-colors {{ $isSelectedChat ? 'border-l-2 border-tut-primary bg-tut-primary-soft/75' : 'bg-tut-surface hover:bg-tut-surface-subtle/60' }}"
-                        >
-                            <div class="flex items-center justify-between gap-2">
-                                <span class="font-mono text-[10px] font-semibold {{ $isSelectedChat ? 'text-tut-primary' : 'text-tut-muted' }}">
-                                    #{{ $loop->remaining + 1 }}
-                                </span>
-
-                                <span class="text-[11px] text-tut-muted">
-                                    {{ $historyItem->created_at?->format('d M, H:i') ?? 'Baru saja' }}
-                                </span>
+            {{-- ========================================================== --}}
+            {{-- STATE 1: WELCOME / EMPTY SCREEN (ALA FOTO 2)               --}}
+            {{-- ========================================================== --}}
+            @if ($isWelcomeState)
+                <div class="flex flex-1 flex-col items-center justify-center overflow-y-auto px-4 py-10 sm:px-6">
+                    <div class="w-full max-w-2xl">
+                        {{-- GREETING --}}
+                        <div class="text-center">
+                            <div class="mx-auto inline-flex items-center gap-2 rounded-full border border-tut-primary/20 bg-tut-primary-soft px-3.5 py-1 text-xs font-semibold text-tut-primary">
+                                <span class="h-1.5 w-1.5 rounded-full bg-tut-primary"></span>
+                                <span>Halo, {{ auth()->user()->name }}</span>
                             </div>
 
-                            <p class="mt-1.5 line-clamp-2 text-xs font-semibold text-tut-ink">
-                                {{ \Illuminate\Support\Str::limit($historyItem->question, 80) }}
-                            </p>
+                            <h1 class="mt-4 text-3xl font-bold tracking-tight text-tut-ink sm:text-4xl">
+                                Sebaiknya kita mulai dari mana?
+                            </h1>
 
-                            <p class="mt-1 line-clamp-1 text-[11px] text-tut-muted">
-                                {{ \Illuminate\Support\Str::limit($historyItem->answer, 70) }}
-                            </p>
-                        </button>
-                    @empty
-                        <div class="p-6 text-center">
-                            <p class="text-xs font-semibold text-tut-ink">Belum ada riwayat</p>
-                            <p class="mt-1 text-xs text-tut-muted">
-                                Kirim pertanyaan pertamamu di panel kanan untuk memulai.
-                            </p>
-                        </div>
-                    @endforelse
-                </div>
-            </aside>
-
-            {{-- PANEL UTAMA: COMPOSER + CONVERSATIONS --}}
-            <section class="min-w-0 space-y-6 lg:col-span-8 xl:col-span-9">
-
-                {{-- INPUT COMPOSER --}}
-                <div class="tut-card p-5 sm:p-6">
-                    <div class="flex flex-col justify-between gap-3 border-b border-tut-border pb-4 sm:flex-row sm:items-center">
-                        <div>
-                            <h2 class="text-base font-bold text-tut-ink">Ajukan Pertanyaan ke TUT AI</h2>
-                            <p class="mt-0.5 text-xs text-tut-muted">
-                                Pilih template cepat atau tempel potongan kode / pesan error langsung.
+                            <p class="mx-auto mt-2.5 max-w-lg text-sm text-tut-muted">
+                                Tanyakan konsep pemrograman, tempel pesan error, atau minta bantuan debugging kode dengan TUT AI.
                             </p>
                         </div>
 
-                        <div class="flex flex-wrap gap-2">
+                        {{-- ERROR ALERT --}}
+                        @if ($errorMessage)
+                            <div id="ai-error-alert" class="mt-6 rounded-2xl border border-red-200 bg-tut-danger-soft px-4 py-3 text-xs text-tut-danger">
+                                <p class="font-semibold">Gagal Memproses Permintaan</p>
+                                <p class="mt-0.5">{{ $errorMessage }}</p>
+                            </div>
+                        @endif
+
+                        {{-- CENTERED PILL COMPOSER --}}
+                        <form wire:submit="askQuestion" id="tut-ai-form" class="mt-7">
+                            <div class="rounded-3xl border border-tut-border bg-tut-surface p-3 shadow-tut-card transition-all focus-within:border-tut-primary/50 focus-within:ring-4 focus-within:ring-tut-primary/10">
+                                <label for="tut-ai-question" class="sr-only">Pertanyaan untuk TUT AI</label>
+                                <textarea
+                                    id="tut-ai-question"
+                                    wire:model="question"
+                                    rows="2"
+                                    maxlength="4000"
+                                    x-on:input="resizeTextarea($el)"
+                                    x-on:keydown.enter="if (!$event.shiftKey && $el.value.trim() !== '') { $event.preventDefault(); $el.closest('form').requestSubmit(); }"
+                                    placeholder="Minta TUT AI jelaskan konsep, error, atau potongan kodemu..."
+                                    class="w-full resize-none border-0 bg-transparent px-3 pt-1.5 pb-2 text-sm leading-relaxed text-tut-ink placeholder:text-tut-muted/80 focus:outline-none focus:ring-0"
+                                ></textarea>
+
+                                <div class="flex items-center justify-between gap-2 px-1.5 pt-1">
+                                    <span class="text-[11px] text-tut-muted">
+                                        <span wire:loading wire:target="askQuestion,sendMessage" class="inline-flex items-center gap-1.5 font-semibold text-tut-primary">
+                                            <svg class="h-3.5 w-3.5 animate-spin" fill="none" viewBox="0 0 24 24">
+                                                <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+                                                <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v4a4 4 0 00-4 4H4z"></path>
+                                            </svg>
+                                            TUT AI sedang menyusun jawaban...
+                                        </span>
+                                        <span wire:loading.remove wire:target="askQuestion,sendMessage">
+                                            Enter kirim · Shift+Enter baris baru
+                                        </span>
+                                    </span>
+
+                                    <button
+                                        type="submit"
+                                        wire:loading.attr="disabled"
+                                        wire:target="askQuestion,sendMessage"
+                                        class="inline-flex h-9 items-center gap-1.5 rounded-full bg-tut-primary px-4 text-xs font-semibold text-white shadow-tut-xs transition-all hover:bg-tut-primary-hover disabled:opacity-50"
+                                    >
+                                        <span wire:loading.remove wire:target="askQuestion,sendMessage">Kirim</span>
+                                        <span wire:loading wire:target="askQuestion,sendMessage">Mengirim...</span>
+                                        <svg wire:loading.remove wire:target="askQuestion,sendMessage" class="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.2">
+                                            <path stroke-linecap="round" stroke-linejoin="round" d="M4.5 10.5L12 3m0 0l7.5 7.5M12 3v18" />
+                                        </svg>
+                                    </button>
+                                </div>
+                            </div>
+
+                            @error('question')
+                                <p class="mt-2 px-3 text-xs font-medium text-tut-danger">{{ $message }}</p>
+                            @enderror
+                        </form>
+
+                        {{-- QUICK PROMPT CHIPS --}}
+                        <div class="mt-5 flex flex-wrap items-center justify-center gap-2">
                             <button
                                 type="button"
                                 wire:click="usePromptTemplate('concept')"
-                                class="inline-flex items-center gap-1.5 rounded-full border border-tut-border bg-tut-background px-3 py-1.5 text-xs font-medium text-tut-ink-soft transition-colors hover:border-tut-primary/40 hover:bg-tut-primary-soft hover:text-tut-primary"
+                                class="inline-flex items-center gap-1.5 rounded-full border border-tut-border bg-tut-surface px-3.5 py-2 text-xs font-medium text-tut-ink-soft shadow-tut-xs transition-colors hover:border-tut-primary/40 hover:bg-tut-primary-soft hover:text-tut-primary"
                             >
                                 <svg class="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
                                     <path stroke-linecap="round" stroke-linejoin="round" d="M12 18v-5.25m0 0a6.01 6.01 0 001.5-.189m-1.5.189a6.01 6.01 0 01-1.5-.189m3.75 7.478a12.06 12.06 0 01-4.5 0m3.75 2.383a14.406 14.406 0 01-3 0M14.25 18v-.192c0-.983.658-1.823 1.508-2.316a7.5 7.5 0 10-7.517 0c.85.493 1.509 1.333 1.509 2.316V18" />
@@ -383,7 +545,7 @@ class extends Component {
                             <button
                                 type="button"
                                 wire:click="usePromptTemplate('error')"
-                                class="inline-flex items-center gap-1.5 rounded-full border border-tut-border bg-tut-background px-3 py-1.5 text-xs font-medium text-tut-ink-soft transition-colors hover:border-tut-primary/40 hover:bg-tut-primary-soft hover:text-tut-primary"
+                                class="inline-flex items-center gap-1.5 rounded-full border border-tut-border bg-tut-surface px-3.5 py-2 text-xs font-medium text-tut-ink-soft shadow-tut-xs transition-colors hover:border-tut-primary/40 hover:bg-tut-primary-soft hover:text-tut-primary"
                             >
                                 <svg class="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
                                     <path stroke-linecap="round" stroke-linejoin="round" d="M12 9v3.75m-9.303 3.376c-.866 1.5.217 3.374 1.948 3.374h14.71c1.73 0 2.813-1.874 1.948-3.374L13.949 3.378c-.866-1.5-3.032-1.5-3.898 0L2.697 16.126zM12 15.75h.007v.008H12v-.008z" />
@@ -394,7 +556,7 @@ class extends Component {
                             <button
                                 type="button"
                                 wire:click="usePromptTemplate('debug')"
-                                class="inline-flex items-center gap-1.5 rounded-full border border-tut-border bg-tut-background px-3 py-1.5 text-xs font-medium text-tut-ink-soft transition-colors hover:border-tut-primary/40 hover:bg-tut-primary-soft hover:text-tut-primary"
+                                class="inline-flex items-center gap-1.5 rounded-full border border-tut-border bg-tut-surface px-3.5 py-2 text-xs font-medium text-tut-ink-soft shadow-tut-xs transition-colors hover:border-tut-primary/40 hover:bg-tut-primary-soft hover:text-tut-primary"
                             >
                                 <svg class="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
                                     <path stroke-linecap="round" stroke-linejoin="round" d="M17.25 6.75L22.5 12l-5.25 5.25m-10.5 0L1.5 12l5.25-5.25m7.5-3l-4.5 16.5" />
@@ -403,133 +565,181 @@ class extends Component {
                             </button>
                         </div>
                     </div>
+                </div>
 
-                    @if (session('ai_success'))
-                        <div class="mt-4 rounded-tut-md border border-emerald-200 bg-tut-success-soft px-4 py-3 text-xs font-medium text-tut-success">
-                            {{ session('ai_success') }}
-                        </div>
-                    @endif
+            {{-- ========================================================== --}}
+            {{-- STATE 2: ACTIVE CHAT THREAD (ALA FOTO 3)                   --}}
+            {{-- ========================================================== --}}
+            @else
+                {{-- SCROLLABLE CONVERSATION STREAM --}}
+                <div
+                    id="ai-conversation-area"
+                    x-ref="chatScroll"
+                    @scroll="handleScroll()"
+                    class="flex-1 overflow-y-auto px-4 py-6 sm:px-6"
+                >
+                    <div class="mx-auto max-w-3xl space-y-8 pb-6">
+                        @foreach ($displayedConversations as $chat)
+                            <div wire:key="ai-chat-{{ $chat->id }}" class="space-y-5">
 
-                    @if ($errorMessage)
-                        <div id="ai-error-alert" class="mt-4 rounded-tut-md border border-red-200 bg-tut-danger-soft px-4 py-3 text-xs text-tut-danger">
-                            <p class="font-semibold">Gagal Memproses Permintaan</p>
-                            <p class="mt-1">{{ $errorMessage }}</p>
-                        </div>
-                    @endif
+                                {{-- USER BUBBLE (KANAN) --}}
+                                <div class="flex justify-end">
+                                    <div class="max-w-[85%] sm:max-w-[78%]">
+                                        <div class="rounded-3xl rounded-tr-md bg-tut-primary px-5 py-3.5 text-sm leading-relaxed text-white shadow-tut-soft">
+                                            <div class="whitespace-pre-line break-words">{{ $chat->question }}</div>
+                                        </div>
+                                        <p class="mt-1.5 pr-1 text-right text-[11px] text-tut-muted">
+                                            {{ $chat->created_at?->format('d M, H:i') ?? 'Baru saja' }}
+                                        </p>
+                                    </div>
+                                </div>
 
-                    <form wire:submit="askQuestion" id="tut-ai-form" class="mt-4">
-                        <label for="tut-ai-question" class="sr-only">Pertanyaan untuk TUT AI</label>
-                        <textarea
-                            id="tut-ai-question"
-                            wire:model="question"
-                            rows="4"
-                            maxlength="4000"
-                            placeholder="Contoh: Jelaskan perbedaan == dan === di JavaScript, atau tempel pesan error beserta potongan kodemu di sini..."
-                            class="tut-input resize-y font-mono text-sm leading-relaxed"
-                        ></textarea>
+                                {{-- TUT AI RESPONSE (KIRI) --}}
+                                <div class="flex items-start gap-3.5">
+                                    <span class="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-slate-950 font-mono text-[11px] font-bold text-tut-accent shadow-tut-xs">
+                                        AI
+                                    </span>
 
-                        @error('question')
-                            <p class="mt-2 text-xs font-medium text-tut-danger">{{ $message }}</p>
-                        @enderror
+                                    <div class="min-w-0 flex-1">
+                                        <div class="flex items-center justify-between gap-2">
+                                            <span class="text-xs font-bold text-tut-ink">TUT AI</span>
 
-                        <div class="mt-4 flex flex-wrap items-center justify-between gap-3">
-                            <div class="text-xs text-tut-muted">
-                                <span wire:loading wire:target="askQuestion,sendMessage" class="inline-flex items-center gap-2 rounded-full bg-tut-primary-soft px-3 py-1 font-semibold text-tut-primary">
+                                            <button
+                                                type="button"
+                                                x-data="{ copied: false }"
+                                                @click="navigator.clipboard.writeText(@js($chat->answer)).then(() => { copied = true; setTimeout(() => copied = false, 1500); }).catch(() => {})"
+                                                class="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-medium text-tut-muted transition-colors hover:bg-tut-surface-subtle hover:text-tut-ink"
+                                            >
+                                                <svg x-show="!copied" class="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8">
+                                                    <path stroke-linecap="round" stroke-linejoin="round" d="M15.666 3.888A2.25 2.25 0 0013.5 2.25h-3c-1.03 0-1.9.693-2.166 1.638m7.332 0c.055.194.084.4.084.612v0a.75.75 0 01-.75.75H9a.75.75 0 01-.75-.75v0c0-.212.03-.418.084-.612m7.332 0c.646.049 1.288.11 1.927.184 1.1.128 1.907 1.077 1.907 2.185V19.5a2.25 2.25 0 01-2.25 2.25H6.75A2.25 2.25 0 014.5 19.5V6.257c0-1.108.806-2.057 1.907-2.185a48.208 48.208 0 011.927-.184" />
+                                                </svg>
+                                                <span x-text="copied ? 'Tersalin ✓' : 'Salin'"></span>
+                                            </button>
+                                        </div>
+
+                                        <div class="tut-markdown mt-1.5 space-y-3 break-words text-sm leading-7 text-tut-ink-soft sm:text-[15px]">
+                                            {!! Str::markdown((string) $chat->answer, [
+                                                'html_input' => 'strip',
+                                                'allow_unsafe_links' => false,
+                                            ]) !!}
+                                        </div>
+                                    </div>
+                                </div>
+
+                            </div>
+                        @endforeach
+
+                        {{-- LIVE LOADING INDICATOR BUBBLE --}}
+                        <div wire:loading.flex wire:target="askQuestion,sendMessage" class="items-start gap-3.5">
+                            <span class="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-slate-950 font-mono text-[11px] font-bold text-tut-accent">
+                                AI
+                            </span>
+                            <div class="rounded-2xl border border-tut-border bg-tut-surface px-4 py-3 text-xs font-medium text-tut-muted shadow-tut-xs">
+                                <span class="inline-flex items-center gap-2 text-tut-primary">
                                     <svg class="h-3.5 w-3.5 animate-spin" fill="none" viewBox="0 0 24 24">
                                         <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
                                         <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v4a4 4 0 00-4 4H4z"></path>
                                     </svg>
                                     TUT AI sedang menganalisis dan menyusun jawaban...
                                 </span>
-                                <span wire:loading.remove wire:target="askQuestion,sendMessage">
-                                    Maksimal 4000 karakter · Konteks percakapan otomatis disertakan.
-                                </span>
                             </div>
-
-                            <button
-                                type="submit"
-                                wire:loading.attr="disabled"
-                                wire:target="askQuestion,sendMessage"
-                                class="tut-btn-primary px-5"
-                            >
-                                <span wire:loading.remove wire:target="askQuestion,sendMessage">Kirim Pertanyaan &rarr;</span>
-                                <span wire:loading wire:target="askQuestion,sendMessage">Memproses...</span>
-                            </button>
                         </div>
-                    </form>
+                    </div>
                 </div>
 
-                {{-- CONVERSATION THREAD --}}
-                <div id="ai-conversation-area" class="space-y-5">
-                    @if ($selectedConversation)
-                        <div class="flex flex-wrap items-center justify-between gap-3 rounded-tut-md border border-tut-primary/20 bg-tut-primary-soft/60 px-4 py-2.5 text-xs">
-                            <span class="font-semibold text-tut-primary">
-                                Menampilkan percakapan terpilih ({{ $selectedConversation->created_at?->format('d M Y, H:i') }})
-                            </span>
-                            <button
-                                type="button"
-                                wire:click="showAllConversations"
-                                class="font-semibold text-tut-ink hover:text-tut-primary hover:underline"
-                            >
-                                Tampilkan Semua ({{ $historyList->count() }})
-                            </button>
-                        </div>
-                    @endif
+                {{-- FLOATING SCROLL TO BOTTOM BUTTON --}}
+                <button
+                    x-cloak
+                    x-show="showScrollBtn"
+                    x-transition
+                    type="button"
+                    @click="scrollToBottom(true)"
+                    class="absolute bottom-36 left-1/2 z-20 flex h-9 w-9 -translate-x-1/2 items-center justify-center rounded-full border border-tut-border bg-tut-surface text-tut-ink-soft shadow-tut-card transition-colors hover:bg-tut-primary hover:text-white"
+                    aria-label="Gulir ke pesan terbaru"
+                >
+                    <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.2">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M19.5 13.5L12 21m0 0l-7.5-7.5M12 21V3" />
+                    </svg>
+                </button>
 
-                    @forelse ($displayedConversations as $chat)
-                        <article wire:key="ai-chat-{{ $chat->id }}" class="tut-card overflow-hidden">
-                            {{-- USER QUESTION --}}
-                            <div class="border-b border-tut-border bg-tut-surface-subtle/60 px-5 py-4 sm:px-6">
-                                <div class="flex flex-wrap items-center justify-between gap-2">
-                                    <div class="flex items-center gap-2.5">
-                                        <span class="flex h-7 w-7 items-center justify-center rounded-full bg-tut-accent text-xs font-bold text-tut-ink">
-                                            {{ strtoupper(substr(auth()->user()->name ?? 'U', 0, 1)) }}
-                                        </span>
-                                        <span class="text-sm font-semibold text-tut-ink">{{ auth()->user()->name }}</span>
-                                        <span class="tut-badge-neutral text-[10px]">Pertanyaan</span>
+                {{-- BOTTOM STICKY FLOATING COMPOSER --}}
+                <div class="shrink-0 bg-gradient-to-t from-tut-background via-tut-background to-transparent px-4 pt-2 pb-4 sm:px-6">
+                    <div class="mx-auto max-w-3xl">
+                        @if ($errorMessage)
+                            <div id="ai-error-alert" class="mb-3 rounded-2xl border border-red-200 bg-tut-danger-soft px-4 py-2.5 text-xs text-tut-danger">
+                                <span class="font-semibold">Gagal Memproses:</span> {{ $errorMessage }}
+                            </div>
+                        @endif
+
+                        <form wire:submit="askQuestion" id="tut-ai-form">
+                            <div class="rounded-3xl border border-tut-border bg-tut-surface p-2.5 shadow-tut-card transition-all focus-within:border-tut-primary/50 focus-within:ring-4 focus-within:ring-tut-primary/10">
+                                <label for="tut-ai-question" class="sr-only">Pertanyaan untuk TUT AI</label>
+                                <textarea
+                                    id="tut-ai-question"
+                                    wire:model="question"
+                                    rows="1"
+                                    maxlength="4000"
+                                    x-on:input="resizeTextarea($el)"
+                                    x-on:keydown.enter="if (!$event.shiftKey && $el.value.trim() !== '') { $event.preventDefault(); $el.closest('form').requestSubmit(); }"
+                                    placeholder="Tulis pertanyaan lanjutan ke TUT AI..."
+                                    class="max-h-44 w-full resize-none border-0 bg-transparent px-3 py-2 text-sm leading-relaxed text-tut-ink placeholder:text-tut-muted/80 focus:outline-none focus:ring-0"
+                                ></textarea>
+
+                                <div class="flex flex-wrap items-center justify-between gap-2 px-1.5 pt-1">
+                                    {{-- MINI TEMPLATE BUTTONS --}}
+                                    <div class="flex flex-wrap items-center gap-1">
+                                        <button
+                                            type="button"
+                                            wire:click="usePromptTemplate('concept')"
+                                            class="rounded-full px-2.5 py-1 text-[11px] font-medium text-tut-muted transition-colors hover:bg-tut-primary-soft hover:text-tut-primary"
+                                        >
+                                            Konsep
+                                        </button>
+                                        <button
+                                            type="button"
+                                            wire:click="usePromptTemplate('error')"
+                                            class="rounded-full px-2.5 py-1 text-[11px] font-medium text-tut-muted transition-colors hover:bg-tut-primary-soft hover:text-tut-primary"
+                                        >
+                                            Error
+                                        </button>
+                                        <button
+                                            type="button"
+                                            wire:click="usePromptTemplate('debug')"
+                                            class="rounded-full px-2.5 py-1 text-[11px] font-medium text-tut-muted transition-colors hover:bg-tut-primary-soft hover:text-tut-primary"
+                                        >
+                                            Debug
+                                        </button>
                                     </div>
 
-                                    <span class="text-xs text-tut-muted">
-                                        {{ $chat->created_at?->diffForHumans() ?? 'Baru saja' }}
-                                        @if ($chat->created_at)
-                                            · {{ $chat->created_at->format('d M Y, H:i') }}
-                                        @endif
-                                    </span>
+                                    <button
+                                        type="submit"
+                                        wire:loading.attr="disabled"
+                                        wire:target="askQuestion,sendMessage"
+                                        class="inline-flex h-9 w-9 items-center justify-center rounded-full bg-tut-primary text-white shadow-tut-xs transition-all hover:bg-tut-primary-hover disabled:opacity-50"
+                                        aria-label="Kirim pertanyaan"
+                                    >
+                                        <svg wire:loading.remove wire:target="askQuestion,sendMessage" class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.2">
+                                            <path stroke-linecap="round" stroke-linejoin="round" d="M4.5 10.5L12 3m0 0l7.5 7.5M12 3v18" />
+                                        </svg>
+                                        <svg wire:loading wire:target="askQuestion,sendMessage" class="h-4 w-4 animate-spin" fill="none" viewBox="0 0 24 24">
+                                            <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+                                            <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v4a4 4 0 00-4 4H4z"></path>
+                                        </svg>
+                                    </button>
                                 </div>
-
-                                <div class="mt-3 whitespace-pre-line break-words text-sm leading-relaxed text-tut-ink">{{ $chat->question }}</div>
                             </div>
 
-                            {{-- TUT AI ANSWER --}}
-                            <div class="bg-tut-surface px-5 py-5 sm:px-6">
-                                <div class="flex items-center gap-2.5">
-                                    <span class="flex h-7 w-7 items-center justify-center rounded-lg bg-slate-950 font-mono text-[11px] font-bold text-tut-accent">
-                                        AI
-                                    </span>
-                                    <span class="text-sm font-bold text-tut-primary">TUT AI</span>
-                                    <span class="tut-badge-primary text-[10px]">Jawaban Asisten</span>
-                                </div>
+                            @error('question')
+                                <p class="mt-1.5 px-3 text-xs font-medium text-tut-danger">{{ $message }}</p>
+                            @enderror
+                        </form>
 
-                                <div class="mt-3.5 whitespace-pre-line break-words text-sm leading-7 text-tut-ink-soft sm:text-[15px]">{{ $chat->answer }}</div>
-                            </div>
-                        </article>
-                    @empty
-                        <div class="rounded-tut-card border border-dashed border-tut-border-strong bg-tut-surface p-10 text-center">
-                            <div class="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-slate-950 text-tut-accent">
-                                <svg class="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8">
-                                    <path stroke-linecap="round" stroke-linejoin="round" d="M9.813 15.904L9 18.75l-.813-2.846a4.5 4.5 0 00-3.09-3.09L2.25 12l2.846-.813a4.5 4.5 0 003.09-3.09L9 5.25l.813 2.846a4.5 4.5 0 003.09 3.09L15.75 12l-2.846.813a4.5 4.5 0 00-3.09 3.09z" />
-                                </svg>
-                            </div>
-                            <h3 class="mt-4 text-lg font-bold text-tut-ink">
-                                Siap Belajar Bersama TUT AI?
-                            </h3>
-                            <p class="mx-auto mt-1.5 max-w-lg text-sm leading-relaxed text-tut-muted">
-                                Belum ada percakapan. Tanyakan konsep bahasa pemrograman, cara memperbaiki bug/error, atau minta penjelasan contoh kode melalui formulir di atas.
-                            </p>
-                        </div>
-                    @endforelse
+                        <p class="mt-2 text-center text-[11px] text-tut-muted">
+                            TUT AI dapat membuat kesalahan. Selalu uji kembali kode di lingkungan lokalmu.
+                        </p>
+                    </div>
                 </div>
-            </section>
-        </div>
-    </main>
+            @endif
+        </section>
+    </div>
 </div>

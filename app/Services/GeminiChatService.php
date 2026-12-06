@@ -9,9 +9,9 @@ use Illuminate\Support\Facades\Log;
 class GeminiChatService
 {
     /**
-     * Kirim prompt ke Gemini API dengan budget timeout aman, retry terbatas
-     * untuk error sementara (429/500/502/503/504/koneksi), serta fallback model
-     * Gemini bila model utama sedang mengalami lonjakan beban (503 UNAVAILABLE).
+     * Kirim prompt ke Gemini API dengan budget timeout aman, failover cepat
+     * ke fallback model bila model utama mengalami lonjakan beban (503) atau timeout,
+     * serta retry terbatas untuk error sementara lainnya.
      *
      * @param  array<int, array<string, mixed>>  $contents
      * @return array{ok: true, answer: string, model: string}|array{ok: false, status: ?int, error: string}
@@ -28,25 +28,29 @@ class GeminiChatService
             ];
         }
 
-        $primaryModel = trim((string) config('services.gemini.model', 'gemini-3.8-flash')) ?: 'gemini-3.8-flash';
+        $primaryModel = trim((string) config('services.gemini.model', 'gemini-3.5-flash-lite')) ?: 'gemini-3.5-flash-lite';
         $fallbackModels = array_values(array_unique(array_filter(
             array_map(
                 fn ($item) => trim((string) $item),
-                (array) config('services.gemini.fallback_models', [])
+                (array) config('services.gemini.fallback_models', ['gemini-3.6-flash', 'gemini-3.8-flash', 'gemini-4-hydrogen'])
             ),
             fn (string $item) => $item !== '' && $item !== $primaryModel
         )));
 
         $baseUrl = rtrim((string) config('services.gemini.base_url', 'https://generativelanguage.googleapis.com/v1beta'), '/');
-        $configuredTimeout = max(5, (int) config('services.gemini.timeout', 30));
-        $maxRetries = max(0, min(3, (int) config('services.gemini.max_retries', 2)));
+        $configuredTimeout = max(15, (int) config('services.gemini.timeout', 55));
+        $maxRetries = max(0, min(2, (int) config('services.gemini.max_retries', 1)));
         $baseDelayMs = max(0, min(2000, (int) config('services.gemini.retry_delay_ms', 400)));
 
-        // Pastikan total durasi HTTP + retry tetap di bawah max_execution_time PHP web SAPI
-        // agar tidak memicu FatalError 30 detik sebelum error ditangani dengan ramah.
+        // Perpanjang batas eksekusi PHP khusus request AI bila default masih 30 detik
         $phpMaxExec = (int) ini_get('max_execution_time');
+        if (function_exists('set_time_limit') && $phpMaxExec > 0 && $phpMaxExec < ($configuredTimeout + 10)) {
+            @set_time_limit($configuredTimeout + 15);
+            $phpMaxExec = (int) ini_get('max_execution_time');
+        }
+
         $totalBudgetSeconds = $phpMaxExec > 0
-            ? max(8, min($configuredTimeout, $phpMaxExec - 5))
+            ? max(15, min($configuredTimeout, $phpMaxExec - 4))
             : $configuredTimeout;
         $deadline = microtime(true) + $totalBudgetSeconds;
 
@@ -59,8 +63,12 @@ class GeminiChatService
             'contents' => $contents,
             'generationConfig' => [
                 'temperature' => 0.4,
-                'maxOutputTokens' => 2048,
+                'maxOutputTokens' => 1536,
             ],
+        ];
+
+        $httpOptions = [
+            'force_ip_resolve' => 'v4',
         ];
 
         $lastHttpStatus = null;
@@ -69,40 +77,36 @@ class GeminiChatService
         $lastExceptionMessage = null;
         $sawEmptyResponse = false;
 
-        // Cadangkan porsi waktu untuk model fallback bila model utama mengalami read-timeout berulang,
-        // agar fallback model tetap kebagian waktu sebelum batas PHP max_execution_time.
-        $fallbackReserveSeconds = ! empty($fallbackModels)
-            ? min(9.0, $totalBudgetSeconds * 0.4)
-            : 0.0;
-
-        // Bangun antrean percobaan: model utama (1 + maxRetries), lalu fallback model (masing-masing 1 kali)
         $modelsQueue = [$primaryModel, ...$fallbackModels];
+        $totalModels = count($modelsQueue);
 
         foreach ($modelsQueue as $modelIndex => $modelName) {
             $isFallback = $modelIndex > 0;
-            $attemptsForModel = $isFallback ? 1 : (1 + $maxRetries);
+            $hasNextFallback = ($modelIndex + 1) < $totalModels;
+            $remainingModels = $totalModels - $modelIndex;
+            $attemptsForModel = ($isFallback || $hasNextFallback) ? 1 : (1 + $maxRetries);
 
             for ($attempt = 1; $attempt <= $attemptsForModel; $attempt++) {
                 $remainingSeconds = $deadline - microtime(true);
-                $minRequired = $isFallback ? 3.0 : (3.0 + ($attempt > 1 ? $fallbackReserveSeconds : 0.0));
 
-                if ($remainingSeconds < $minRequired) {
-                    break;
+                if ($remainingSeconds < 5.0) {
+                    break 2;
                 }
 
-                $usableBudget = $isFallback
-                    ? $remainingSeconds
-                    : max(4.0, $remainingSeconds - $fallbackReserveSeconds);
-                $attemptTimeout = $isFallback
-                    ? max(3, min(10, (int) floor($remainingSeconds)))
-                    : max(4, min(8, (int) floor($usableBudget)));
-                $connectTimeout = min(4, $attemptTimeout);
+                // Bagi budget secara adil agar setiap model fallback tetap kebagian waktu lega (maks. 22 detik/percobaan)
+                $fairShareSeconds = $remainingModels > 1
+                    ? max(12.0, $remainingSeconds / $remainingModels)
+                    : $remainingSeconds;
+
+                $attemptTimeout = max(6, min(22, (int) floor(min($remainingSeconds, $fairShareSeconds + 4.0))));
+                $connectTimeout = min(6, $attemptTimeout);
                 $endpoint = "{$baseUrl}/models/{$modelName}:generateContent";
                 $attemptStartedAt = microtime(true);
 
                 try {
                     /** @var Response $response */
-                    $response = Http::timeout($attemptTimeout)
+                    $response = Http::withOptions($httpOptions)
+                        ->timeout($attemptTimeout)
                         ->connectTimeout($connectTimeout)
                         ->withHeaders([
                             'x-goog-api-key' => $apiKey,
@@ -120,14 +124,20 @@ class GeminiChatService
                         'model' => $modelName,
                         'is_fallback' => $isFallback,
                         'attempt' => $attempt,
+                        'timeout_s' => $attemptTimeout,
                         'duration_ms' => $durationMs,
                         'http_status' => null,
                         'exception_class' => $lastExceptionClass,
                         'message' => $lastExceptionMessage,
                     ]);
 
+                    // Bila ada model fallback berikutnya, langsung pindah model agar tidak buang waktu
+                    if ($hasNextFallback) {
+                        break;
+                    }
+
                     if ($attempt < $attemptsForModel) {
-                        $this->sleepWithinBudget($baseDelayMs * $attempt, $deadline - $fallbackReserveSeconds);
+                        $this->sleepWithinBudget($baseDelayMs * $attempt, $deadline);
                     }
 
                     continue;
@@ -167,8 +177,12 @@ class GeminiChatService
                         'http_status' => $response->status(),
                     ]);
 
+                    if ($hasNextFallback) {
+                        break;
+                    }
+
                     if ($attempt < $attemptsForModel) {
-                        $this->sleepWithinBudget($baseDelayMs * $attempt, $deadline - ($isFallback ? 0.0 : $fallbackReserveSeconds));
+                        $this->sleepWithinBudget($baseDelayMs * $attempt, $deadline);
                     }
 
                     continue;
@@ -194,7 +208,7 @@ class GeminiChatService
                     'error_message' => $safeMessage,
                 ]);
 
-                // Error kredensial atau payload tidak valid: jangan retry dan jangan fallback
+                // Error kredensial atau payload tidak valid: hentikan langsung
                 if (in_array($status, [400, 401, 403], true)) {
                     return [
                         'ok' => false,
@@ -203,14 +217,14 @@ class GeminiChatService
                     ];
                 }
 
-                // Model tidak ditemukan: langsung lanjut coba fallback model bila ada
-                if ($status === 404) {
+                // Model tidak ditemukan atau sedang overload (503): langsung pindah ke fallback model
+                if (in_array($status, [404, 503], true) && $hasNextFallback) {
                     break;
                 }
 
-                // Status transient (429 / 5xx): retry terbatas dengan jeda singkat
+                // Status transient (429 / 5xx): retry terbatas bila masih ada jatah
                 if ($this->isTransientStatus($status) && $attempt < $attemptsForModel) {
-                    $this->sleepWithinBudget($baseDelayMs * $attempt, $deadline - ($isFallback ? 0.0 : $fallbackReserveSeconds));
+                    $this->sleepWithinBudget($baseDelayMs * $attempt, $deadline);
 
                     continue;
                 }
@@ -292,7 +306,7 @@ class GeminiChatService
             return;
         }
 
-        $maxSleepMs = (int) floor(($deadline - microtime(true) - 3.5) * 1000);
+        $maxSleepMs = (int) floor(($deadline - microtime(true) - 4.0) * 1000);
         $actualSleepMs = min($delayMs, max(0, $maxSleepMs));
 
         if ($actualSleepMs > 0) {
