@@ -67,10 +67,10 @@ Platform ini membangun siklus tertutup yang saling terhubung dengan dua role aku
 
 | Kategori | Teknologi |
 | :--- | :--- |
-| **Backend Framework** | Laravel 13 (PHP 8.2+) |
-| **Full-Stack Interactivity** | Livewire (Single-File Components) & Alpine.js |
+| **Backend Framework** | Laravel 13 (PHP 8.3+) |
+| **Full-Stack Interactivity** | Livewire 4 (Single-File Components) & Alpine.js |
 | **Styling & Build Tool** | Tailwind CSS v4 (`@tailwindcss/vite`) & Vite 8 |
-| **Database** | MySQL |
+| **Database** | SQLite (default lokal/testing) / MySQL |
 | **Data Visualization** | Chart.js |
 | **Reporting & Export** | Maatwebsite Excel & Barryvdh DomPDF |
 | **AI Integration** | Google Gemini API (`GeminiChatService`) |
@@ -93,9 +93,9 @@ Platform ini membangun siklus tertutup yang saling terhubung dengan dua role aku
 ## Instalasi Lokal
 
 ### Prasyarat
-* PHP >= 8.2 & Composer
+* PHP >= 8.3 & Composer
 * Node.js >= 20 & NPM
-* MySQL Server (dapat menggunakan Laravel Herd, FlyEnv, Laragon, atau XAMPP)
+* SQLite (default di `.env.example`) atau MySQL Server (Laravel Herd, FlyEnv, Laragon, atau XAMPP)
 
 ### Langkah Instalasi
 
@@ -127,6 +127,11 @@ Platform ini membangun siklus tertutup yang saling terhubung dengan dua role aku
 
    # Konfigurasi API TUT AI (sesuaikan dengan variabel di config/services.php)
    GEMINI_API_KEY=your_gemini_api_key_here
+   GEMINI_MODEL=gemini-3.8-flash
+   GEMINI_FALLBACK_MODELS=gemini-3.6-flash,gemini-3.5-flash-lite
+   GEMINI_TIMEOUT=55
+   GEMINI_MAX_RETRIES=1
+   GEMINI_RETRY_DELAY_MS=400
    ```
 
 4. **Jalankan migrasi database & storage link**

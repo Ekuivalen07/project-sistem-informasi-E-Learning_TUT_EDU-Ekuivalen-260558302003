@@ -21,7 +21,7 @@ class QuizQuestion extends Model
 
     public function answers(): HasMany
     {
-        return $this->hasMany(QuizAnswer::class, 'question_id');
+        return $this->hasMany(QuizAnswer::class, 'question_id')->orderBy('sort_order');
     }
 
     public function attemptAnswers(): HasMany

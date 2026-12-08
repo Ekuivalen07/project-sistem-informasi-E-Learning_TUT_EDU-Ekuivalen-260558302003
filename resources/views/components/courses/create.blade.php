@@ -26,7 +26,7 @@ class extends Component {
             'category_id' => 'required|exists:categories,id',
             'description' => 'required|string|max:5000',
             'level' => 'required|in:beginner,intermediate,advanced',
-            'thumbnail' => 'nullable|image|max:2048',
+            'thumbnail' => ['nullable', 'image', 'mimes:jpg,jpeg,png,webp', 'mimetypes:image/jpeg,image/png,image/webp', 'max:2048'],
         ];
     }
 

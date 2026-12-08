@@ -4,6 +4,7 @@ use App\Models\User;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Livewire\Attributes\Layout;
+use Livewire\Attributes\Locked;
 use Livewire\Attributes\Title;
 use Livewire\Component;
 use Livewire\WithPagination;
@@ -18,8 +19,10 @@ class extends Component {
 
     public string $statusFilter = 'all';
 
+    #[Locked]
     public ?int $confirmingUserId = null;
 
+    #[Locked]
     public string $confirmingAction = '';
 
     public function mount(): void
@@ -137,12 +140,12 @@ class extends Component {
         $users = User::query()
             ->select(['id', 'name', 'username', 'email', 'role', 'status', 'created_at'])
             ->when(trim($this->search) !== '', function ($query) {
-                $search = trim($this->search);
+                $escapedSearch = addcslashes(trim($this->search), '%_\\');
 
-                $query->where(function ($subQuery) use ($search) {
-                    $subQuery->where('name', 'like', "%{$search}%")
-                        ->orWhere('username', 'like', "%{$search}%")
-                        ->orWhere('email', 'like', "%{$search}%");
+                $query->where(function ($subQuery) use ($escapedSearch) {
+                    $subQuery->where('name', 'like', "%{$escapedSearch}%")
+                        ->orWhere('username', 'like', "%{$escapedSearch}%")
+                        ->orWhere('email', 'like', "%{$escapedSearch}%");
                 });
             })
             ->when($this->roleFilter !== 'all', function ($query) {

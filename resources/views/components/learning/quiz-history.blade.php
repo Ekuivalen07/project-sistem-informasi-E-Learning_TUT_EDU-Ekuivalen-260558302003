@@ -11,8 +11,8 @@ new class extends Component
 
     public function mount(int $course, Quiz $quiz): void
     {
-        // Pastikan hanya User yang dapat mengakses halaman.
-        abort_unless(Auth::user()?->role === 'user', 403);
+        // Pastikan pengguna sudah login (user maupun admin yang terdaftar di kelas).
+        abort_unless(Auth::check(), 403);
 
         // Pastikan Quiz benar-benar berasal dari kelas pada URL.
         abort_unless(

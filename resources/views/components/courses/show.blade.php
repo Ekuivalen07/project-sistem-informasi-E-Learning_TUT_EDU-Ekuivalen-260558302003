@@ -7,13 +7,16 @@ use App\Models\Progress;
 use App\Models\Rating;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
-use Livewire\Component;
 use Livewire\Attributes\Layout;
 use Livewire\Attributes\Locked;
 use Livewire\Attributes\Title;
+use Livewire\Component;
+use Livewire\WithPagination;
 
 new #[Layout('layouts.app')] #[Title('Detail Kelas | TUT.EDU')]
 class extends Component {
+    use WithPagination;
+
     #[Locked]
     public int $courseId;
 
@@ -255,6 +258,7 @@ class extends Component {
 
         $this->reset('comment');
         $this->resetErrorBag('comment');
+        $this->resetPage('commentsPage');
 
         session()->flash('comment_success', 'Komentar berhasil dikirim ke diskusi kelas!');
     }
@@ -315,7 +319,7 @@ class extends Component {
             ->where('status', 'visible')
             ->latest('created_at')
             ->latest('id')
-            ->get();
+            ->paginate(10, pageName: 'commentsPage');
 
         return view('components.courses.show', [
             'course' => $course,
@@ -747,7 +751,7 @@ class extends Component {
                         </div>
 
                         <span class="tut-badge-neutral px-3 py-1 font-mono">
-                            {{ $comments->count() }} Komentar
+                            {{ $comments->total() }} Komentar
                         </span>
                     </div>
 
@@ -837,11 +841,20 @@ class extends Component {
                     {{-- COMMENTS LIST --}}
                     <div id="course-comments-list" class="mt-5 space-y-4">
                         @forelse ($comments as $commentItem)
+                            @php
+                                $commentAvatarUrl = null;
+                                if (filled($commentItem->user?->profile_photo)) {
+                                    $rawCommentPhoto = trim((string) $commentItem->user->profile_photo);
+                                    $isExternalCommentPhoto = str_starts_with($rawCommentPhoto, 'http://') || str_starts_with($rawCommentPhoto, 'https://');
+                                    $normalizedCommentPhoto = ltrim((string) preg_replace('~^/?storage/~', '', $rawCommentPhoto), '/');
+                                    $commentAvatarUrl = $isExternalCommentPhoto ? $rawCommentPhoto : asset('storage/' . $normalizedCommentPhoto);
+                                }
+                            @endphp
                             <article wire:key="course-comment-{{ $commentItem->id }}" class="tut-card p-5">
                                 <div class="flex items-start gap-3.5">
-                                    @if ($commentItem->user?->profile_photo)
+                                    @if ($commentAvatarUrl)
                                         <img
-                                            src="{{ asset('storage/' . $commentItem->user->profile_photo) }}"
+                                            src="{{ $commentAvatarUrl }}"
                                             alt="Avatar {{ $commentItem->user->name }}"
                                             class="h-10 w-10 shrink-0 rounded-full object-cover ring-1 ring-tut-border"
                                         >
@@ -885,6 +898,12 @@ class extends Component {
                                 </p>
                             </div>
                         @endforelse
+
+                        @if ($comments->hasPages())
+                            <div class="pt-2">
+                                {{ $comments->links() }}
+                            </div>
+                        @endif
                     </div>
                 </section>
             </div>

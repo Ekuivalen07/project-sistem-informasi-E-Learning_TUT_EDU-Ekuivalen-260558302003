@@ -28,6 +28,9 @@ class extends Component {
 
         User::query()
             ->where('username', $this->username)
+            ->where(function ($query): void {
+                $query->whereNull('status')->orWhere('status', '!=', 'blocked');
+            })
             ->firstOrFail();
     }
 
@@ -39,6 +42,7 @@ class extends Component {
                 'name',
                 'username',
                 'role',
+                'status',
                 'profile_photo',
                 'bio',
                 'show_progress',
@@ -46,6 +50,9 @@ class extends Component {
                 'created_at',
             ])
             ->where('username', $this->username)
+            ->where(function ($query): void {
+                $query->whereNull('status')->orWhere('status', '!=', 'blocked');
+            })
             ->firstOrFail();
 
         $photoUrl = null;
@@ -71,7 +78,7 @@ class extends Component {
 
         $joinedClasses = $showJoinedClasses
             ? $this->getJoinedClasses($profileUser->id)
-            : collect();
+            : null;
 
         $createdClasses = $this->getCreatedClasses($profileUser);
 
@@ -160,7 +167,7 @@ class extends Component {
     /**
      * Ambil daftar kelas berstatus published yang diikuti pengguna melalui enrollment.
      */
-    private function getJoinedClasses(int $userId): Collection
+    private function getJoinedClasses(int $userId): LengthAwarePaginator
     {
         return Course::query()
             ->select(['id', 'creator_id', 'category_id', 'title', 'slug', 'level', 'course_type', 'status'])
@@ -171,7 +178,7 @@ class extends Component {
                 'creator:id,name,username,role',
             ])
             ->latest('id')
-            ->get();
+            ->paginate(6, pageName: 'joinedPage');
     }
 
     /**
@@ -446,7 +453,7 @@ class extends Component {
                             Kelas yang Diikuti
                         </h2>
                     </div>
-                    <span class="font-mono text-xs text-tut-muted">{{ $joinedClasses->count() }} kelas published</span>
+                    <span class="font-mono text-xs text-tut-muted">{{ $joinedClasses->total() }} kelas published</span>
                 </div>
 
                 @if ($joinedClasses->isNotEmpty())
@@ -502,6 +509,12 @@ class extends Component {
                             </article>
                         @endforeach
                     </div>
+
+                    @if ($joinedClasses->hasPages())
+                        <div class="mt-6 border-t border-tut-border pt-5">
+                            {{ $joinedClasses->links() }}
+                        </div>
+                    @endif
                 @else
                     <div class="mt-6 rounded-xl border border-dashed border-tut-border-strong bg-tut-background p-6 text-center text-sm text-tut-muted">
                         Belum ada kelas published yang diikuti.

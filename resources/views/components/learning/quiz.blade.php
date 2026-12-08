@@ -39,7 +39,7 @@ class extends Component
 
     public function mount(int $course, int $quiz): void
     {
-        abort_unless(Auth::user()?->role === 'user', 403);
+        abort_unless(Auth::check(), 403);
 
         $this->courseId = $course;
         $this->quizId = $quiz;
@@ -198,7 +198,7 @@ class extends Component
 
     public function startQuiz(): void
     {
-        abort_unless(Auth::user()?->role === 'user', 403);
+        abort_unless(Auth::check(), 403);
 
         $quiz = $this->getQuiz();
 
@@ -229,7 +229,7 @@ class extends Component
 
     public function selectAnswer(int $questionId, int $answerId): void
     {
-        abort_unless(Auth::user()?->role === 'user', 403);
+        abort_unless(Auth::check(), 403);
 
         $this->ensureEnrollment();
 
@@ -269,7 +269,7 @@ class extends Component
 
     public function goToQuestion(int $index): void
     {
-        abort_unless(Auth::user()?->role === 'user', 403);
+        abort_unless(Auth::check(), 403);
 
         $this->ensureEnrollment();
 
@@ -284,7 +284,7 @@ class extends Component
 
     public function previousQuestion(): void
     {
-        abort_unless(Auth::user()?->role === 'user', 403);
+        abort_unless(Auth::check(), 403);
 
         $this->ensureEnrollment();
 
@@ -297,7 +297,7 @@ class extends Component
 
     public function nextQuestion(): void
     {
-        abort_unless(Auth::user()?->role === 'user', 403);
+        abort_unless(Auth::check(), 403);
 
         $this->ensureEnrollment();
 
@@ -318,7 +318,7 @@ class extends Component
 
     public function submitQuiz(): void
     {
-        abort_unless(Auth::user()?->role === 'user', 403);
+        abort_unless(Auth::check(), 403);
 
         $this->ensureEnrollment();
 

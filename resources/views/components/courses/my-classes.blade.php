@@ -2,9 +2,8 @@
 
 use App\Models\Category;
 use App\Models\Course;
-use App\Models\CourseSubmission;
+use App\Services\CourseSubmissionService;
 use Illuminate\Support\Facades\Auth;
-use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Livewire\Attributes\Layout;
@@ -156,58 +155,35 @@ class extends Component {
         abort_unless($user !== null, 403);
 
         $course = Course::with(['category', 'chapters.lessons'])->findOrFail($courseId);
-        abort_unless((int) $course->creator_id === (int) $user->id, 403);
+        $result = app(CourseSubmissionService::class)->submitForReview($course, $user);
 
-        if ($course->course_type !== 'community') {
-            session()->flash('error', 'Hanya kelas community yang dapat diajukan melalui Submission Engine.');
-            return;
+        session()->flash($result['ok'] ? 'success' : 'error', $result['message']);
+    }
+
+    public function cancelSubmission(int $courseId): void
+    {
+        $user = Auth::user();
+        abort_unless($user !== null, 403);
+
+        $course = Course::findOrFail($courseId);
+        $result = app(CourseSubmissionService::class)->cancelSubmission($course, $user);
+
+        session()->flash($result['ok'] ? 'success' : 'error', $result['message']);
+    }
+
+    public function deleteDraft(int $courseId): void
+    {
+        $user = Auth::user();
+        abort_unless($user !== null, 403);
+
+        $course = Course::findOrFail($courseId);
+        $result = app(CourseSubmissionService::class)->deleteDraft($course, $user);
+
+        if ($result['ok'] && $this->editingCourseId === $courseId) {
+            $this->cancelEdit();
         }
 
-        if (! in_array($course->status, ['draft', 'rejected'], true)) {
-            session()->flash('error', 'Kelas ini tidak dapat diajukan dalam status sekarang.');
-            return;
-        }
-
-        $readiness = $course->readinessCheck();
-        if (! $readiness['isReady']) {
-            session()->flash('error', 'Kelas belum lengkap: ' . implode(', ', $readiness['missing']) . '.');
-            return;
-        }
-
-        $submitted = DB::transaction(function () use ($course): bool {
-            $lockedCourse = Course::whereKey($course->id)
-                ->lockForUpdate()
-                ->firstOrFail();
-
-            if (! in_array($lockedCourse->status, ['draft', 'rejected'], true)) {
-                return false;
-            }
-
-            $hasPendingSubmission = CourseSubmission::where('course_id', $lockedCourse->id)
-                ->where('status', 'pending')
-                ->exists();
-
-            if (! $hasPendingSubmission) {
-                CourseSubmission::create([
-                    'course_id' => $lockedCourse->id,
-                    'status' => 'pending',
-                ]);
-            }
-
-            $lockedCourse->update([
-                'status' => 'pending',
-                'rejection_reason' => null,
-            ]);
-
-            return true;
-        });
-
-        if (! $submitted) {
-            session()->flash('error', 'Kelas ini tidak dapat diajukan dalam status sekarang.');
-            return;
-        }
-
-        session()->flash('success', 'Kelas berhasil diajukan! Silakan tunggu proses review admin.');
+        session()->flash($result['ok'] ? 'success' : 'error', $result['message']);
     }
 
     public function render()
@@ -659,6 +635,40 @@ class extends Component {
                                         class="tut-btn-primary py-2 text-xs"
                                     >
                                         Ajukan untuk Review &rarr;
+                                    </button>
+                                @endif
+
+                                @if (
+                                    $course->status === 'pending'
+                                    && $course->course_type === 'community'
+                                    && (int) $course->creator_id === (int) auth()->id()
+                                )
+                                    <button
+                                        type="button"
+                                        wire:click="cancelSubmission({{ $course->id }})"
+                                        wire:confirm="Batalkan pengajuan review dan kembalikan kelas ke status draft?"
+                                        wire:loading.attr="disabled"
+                                        wire:target="cancelSubmission({{ $course->id }})"
+                                        class="inline-flex items-center justify-center rounded-tut-md border border-amber-300 bg-tut-warning-soft px-3 py-2 text-xs font-semibold text-tut-warning transition-colors hover:bg-amber-100"
+                                    >
+                                        Batalkan Pengajuan
+                                    </button>
+                                @endif
+
+                                @if (
+                                    $course->status === 'draft'
+                                    && $course->course_type === 'community'
+                                    && (int) $course->creator_id === (int) auth()->id()
+                                )
+                                    <button
+                                        type="button"
+                                        wire:click="deleteDraft({{ $course->id }})"
+                                        wire:confirm="Yakin ingin menghapus permanen draft kelas ini beserta seluruh chapter, lesson, dan kuis di dalamnya?"
+                                        wire:loading.attr="disabled"
+                                        wire:target="deleteDraft({{ $course->id }})"
+                                        class="inline-flex items-center justify-center rounded-tut-md border border-red-200 bg-tut-danger-soft px-3 py-2 text-xs font-semibold text-tut-danger transition-colors hover:bg-red-100"
+                                    >
+                                        Hapus Draft
                                     </button>
                                 @endif
                             </div>

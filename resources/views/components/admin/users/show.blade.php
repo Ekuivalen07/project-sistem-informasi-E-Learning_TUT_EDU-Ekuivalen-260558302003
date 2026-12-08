@@ -1,13 +1,17 @@
 <?php
 
+use App\Models\Lesson;
+use App\Models\Progress;
 use App\Models\User;
 use Illuminate\Support\Facades\Auth;
-use Livewire\Component;
 use Livewire\Attributes\Layout;
+use Livewire\Attributes\Locked;
 use Livewire\Attributes\Title;
+use Livewire\Component;
 
 new #[Layout('layouts.app')] #[Title('Detail Pengguna | TUT.EDU')]
 class extends Component {
+    #[Locked]
     public int $userId;
 
     public function mount(int $user): void
@@ -22,39 +26,56 @@ class extends Component {
         $user = User::with([
             'courses.category',
             'enrollments.course.category',
-            'enrollments.course.chapters.lessons',
-            'progress',
             'certificates',
             'portfolioLinks',
         ])->findOrFail($this->userId);
 
-        $enrollments = $user->enrollments->map(function ($enrollment) use ($user) {
+        $enrolledCourseIds = $user->enrollments
+            ->pluck('course_id')
+            ->filter()
+            ->map(fn ($id) => (int) $id)
+            ->unique()
+            ->values();
+
+        $lessonCountsByCourse = $enrolledCourseIds->isNotEmpty()
+            ? Lesson::query()
+                ->join('chapters', 'lessons.chapter_id', '=', 'chapters.id')
+                ->whereIn('chapters.course_id', $enrolledCourseIds->all())
+                ->groupBy('chapters.course_id')
+                ->selectRaw('chapters.course_id as course_id, COUNT(DISTINCT lessons.id) as total_lessons')
+                ->pluck('total_lessons', 'course_id')
+            : collect();
+
+        $completedLessonCountsByCourse = $enrolledCourseIds->isNotEmpty()
+            ? Progress::query()
+                ->join('lessons', 'progress.lesson_id', '=', 'lessons.id')
+                ->join('chapters', 'lessons.chapter_id', '=', 'chapters.id')
+                ->where('progress.user_id', $user->id)
+                ->where('progress.completed', true)
+                ->whereIn('chapters.course_id', $enrolledCourseIds->all())
+                ->whereColumn('progress.course_id', 'chapters.course_id')
+                ->groupBy('chapters.course_id')
+                ->selectRaw('chapters.course_id as course_id, COUNT(DISTINCT progress.lesson_id) as completed_lessons')
+                ->pluck('completed_lessons', 'course_id')
+            : collect();
+
+        $enrollments = $user->enrollments->map(function ($enrollment) use ($lessonCountsByCourse, $completedLessonCountsByCourse) {
             $course = $enrollment->course;
 
             if (! $course) {
                 return null;
             }
 
-            $lessonIds = $course->chapters
-                ->flatMap(fn ($chapter) => $chapter->lessons)
-                ->pluck('id');
-
-            $totalLessons = $lessonIds->count();
-
-            $completedLessons = $user->progress
-                ->where('course_id', $course->id)
-                ->where('completed', true)
-                ->whereIn('lesson_id', $lessonIds)
-                ->pluck('lesson_id')
-                ->unique()
-                ->count();
+            $totalLessons = (int) ($lessonCountsByCourse[$course->id] ?? 0);
+            $completedLessons = (int) ($completedLessonCountsByCourse[$course->id] ?? 0);
 
             $percentage = $totalLessons > 0
-                ? (int) round(($completedLessons / $totalLessons) * 100)
+                ? (int) min(100, round(($completedLessons / $totalLessons) * 100))
                 : 0;
 
             return [
                 'course' => $course,
+                'enrolled_at' => $enrollment->enrolled_at,
                 'total_lessons' => $totalLessons,
                 'completed_lessons' => $completedLessons,
                 'percentage' => $percentage,
@@ -62,13 +83,26 @@ class extends Component {
         })->filter();
 
         $completedCourses = $enrollments
-            ->where('percentage', 100)
+            ->filter(fn (array $item) => $item['total_lessons'] > 0 && $item['percentage'] === 100)
             ->count();
+
+        $safePortfolioLinks = $user->portfolioLinks
+            ->filter(function ($link): bool {
+                $url = trim((string) $link->url);
+                $parts = parse_url($url);
+                $scheme = strtolower((string) ($parts['scheme'] ?? ''));
+
+                return in_array($scheme, ['http', 'https'], true)
+                    && ! empty($parts['host'])
+                    && filter_var($url, FILTER_VALIDATE_URL) !== false;
+            })
+            ->values();
 
         return view('components.admin.users.show', [
             'user' => $user,
             'enrollments' => $enrollments,
             'completedCourses' => $completedCourses,
+            'safePortfolioLinks' => $safePortfolioLinks,
         ]);
     }
 };
@@ -194,7 +228,7 @@ class extends Component {
                                 {{ $item['course']->category?->name ?? 'Tanpa kategori' }}
                                 · Bergabung:
                                 <strong class="text-tut-ink-soft">
-                                    {{ $item['course'] ? ($user->enrollments->firstWhere('course_id', $item['course']->id)?->enrolled_at?->format('d M Y') ?? '-') : '-' }}
+                                    {{ $item['enrolled_at']?->format('d M Y') ?? '-' }}
                                 </strong>
                             </p>
                         </div>
@@ -273,12 +307,12 @@ class extends Component {
     <section class="tut-card p-6">
         <h2 class="text-lg font-bold text-tut-ink">Portofolio Pengguna</h2>
         <p class="mt-1 text-sm text-tut-muted">
-            {{ $user->portfolioLinks->count() }} tautan portofolio terdaftar.
+            {{ $safePortfolioLinks->count() }} tautan portofolio terverifikasi terdaftar.
         </p>
 
-        @if ($user->portfolioLinks->isNotEmpty())
+        @if ($safePortfolioLinks->isNotEmpty())
             <div class="mt-4 flex flex-wrap gap-2">
-                @foreach ($user->portfolioLinks as $link)
+                @foreach ($safePortfolioLinks as $link)
                     <a
                         href="{{ $link->url }}"
                         target="_blank"

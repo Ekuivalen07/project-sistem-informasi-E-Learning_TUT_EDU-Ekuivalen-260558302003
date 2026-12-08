@@ -254,11 +254,11 @@ class extends Component
 
         $categories = Category::query()
             ->when(trim($this->search) !== '', function ($query) {
-                $search = trim($this->search);
+                $escapedSearch = addcslashes(trim($this->search), '%_\\');
 
-                $query->where(function ($subQuery) use ($search) {
-                    $subQuery->where('name', 'like', "%{$search}%")
-                        ->orWhere('slug', 'like', "%{$search}%");
+                $query->where(function ($subQuery) use ($escapedSearch) {
+                    $subQuery->where('name', 'like', "%{$escapedSearch}%")
+                        ->orWhere('slug', 'like', "%{$escapedSearch}%");
                 });
             })
             ->withCount('courses')

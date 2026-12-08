@@ -1,9 +1,9 @@
 <?php
 
-use App\Models\Course;
-use App\Models\CourseSubmission;
 use App\Models\Chapter;
+use App\Models\Course;
 use App\Models\Lesson;
+use App\Services\CourseSubmissionService;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
@@ -518,89 +518,17 @@ class extends Component {
 
     public function submitForReview(): void
     {
+        $user = Auth::user();
+        abort_unless($user !== null, 403);
+
         $course = $this->ownedCourse();
+        $result = app(CourseSubmissionService::class)->submitForReview($course, $user);
 
-        // Hanya Creator pemilik kelas community yang boleh mengajukan kelas.
-        abort_unless(Auth::check() && (int) $course->creator_id === (int) Auth::id(), 403);
+        session()->flash($result['ok'] ? 'success' : 'error', $result['message']);
 
-        if ($course->course_type !== 'community') {
-            session()->flash(
-                'error',
-                'Hanya kelas community yang dapat diajukan melalui Submission Engine.'
-            );
-
-            return;
+        if ($result['ok']) {
+            $this->redirectRoute('courses.my-classes', navigate: true);
         }
-
-        // Hanya kelas draft atau rejected yang boleh diajukan.
-        if (! in_array($course->status, ['draft', 'rejected'], true)) {
-            session()->flash(
-                'error',
-                'Kelas ini tidak dapat diajukan dalam status sekarang.'
-            );
-
-            return;
-        }
-
-        $course->load([
-            'category',
-            'chapters.lessons',
-        ]);
-
-        $readiness = $this->checkCourseReadiness($course);
-
-        if (! $readiness['isReady']) {
-            session()->flash(
-                'error',
-                'Kelas belum lengkap: ' . implode(', ', $readiness['missing']) . '.'
-            );
-
-            return;
-        }
-
-        $submitted = DB::transaction(function () use ($course): bool {
-            $lockedCourse = Course::whereKey($course->id)
-                ->lockForUpdate()
-                ->firstOrFail();
-
-            if (! in_array($lockedCourse->status, ['draft', 'rejected'], true)) {
-                return false;
-            }
-
-            $hasPendingSubmission = CourseSubmission::where('course_id', $lockedCourse->id)
-                ->where('status', 'pending')
-                ->exists();
-
-            if (! $hasPendingSubmission) {
-                CourseSubmission::create([
-                    'course_id' => $lockedCourse->id,
-                    'status' => 'pending',
-                ]);
-            }
-
-            $lockedCourse->update([
-                'status' => 'pending',
-                'rejection_reason' => null,
-            ]);
-
-            return true;
-        });
-
-        if (! $submitted) {
-            session()->flash(
-                'error',
-                'Kelas ini tidak dapat diajukan dalam status sekarang.'
-            );
-
-            return;
-        }
-
-        session()->flash(
-            'success',
-            'Kelas berhasil diajukan! Silakan tunggu proses review admin.'
-        );
-
-        $this->redirectRoute('courses.my-classes', navigate: true);
     }
 
     public function render()
@@ -916,8 +844,9 @@ class extends Component {
 
                     <form wire:submit="saveChapter" class="mt-5 space-y-4">
                         <div>
-                            <label class="tut-label">Judul Chapter *</label>
+                            <label for="creator-chapter-title" class="tut-label">Judul Chapter *</label>
                             <input
+                                id="creator-chapter-title"
                                 wire:model="chapterTitle"
                                 type="text"
                                 placeholder="Contoh: Pengenalan HTML"
@@ -929,8 +858,9 @@ class extends Component {
                         </div>
 
                         <div>
-                            <label class="tut-label">Deskripsi</label>
+                            <label for="creator-chapter-description" class="tut-label">Deskripsi</label>
                             <textarea
+                                id="creator-chapter-description"
                                 wire:model="chapterDescription"
                                 rows="3"
                                 placeholder="Ringkasan materi dalam bab ini..."
@@ -981,8 +911,8 @@ class extends Component {
                         <form wire:submit="saveLesson" class="mt-5 space-y-4">
                             <div class="grid gap-4 sm:grid-cols-2">
                                 <div>
-                                    <label class="tut-label">Pilih Chapter *</label>
-                                    <select wire:model="selectedChapterId" class="tut-input">
+                                    <label for="creator-selected-chapter" class="tut-label">Pilih Chapter *</label>
+                                    <select id="creator-selected-chapter" wire:model="selectedChapterId" class="tut-input">
                                         <option value="">Pilih chapter</option>
                                         @foreach ($course->chapters as $chapter)
                                             <option value="{{ $chapter->id }}">{{ $chapter->title }}</option>
@@ -994,8 +924,9 @@ class extends Component {
                                 </div>
 
                                 <div>
-                                    <label class="tut-label">Judul Lesson *</label>
+                                    <label for="creator-lesson-title" class="tut-label">Judul Lesson *</label>
                                     <input
+                                        id="creator-lesson-title"
                                         wire:model="lessonTitle"
                                         type="text"
                                         placeholder="Contoh: Struktur Dasar HTML"
@@ -1008,8 +939,9 @@ class extends Component {
                             </div>
 
                             <div>
-                                <label class="tut-label">Materi Teks</label>
+                                <label for="creator-lesson-content" class="tut-label">Materi Teks</label>
                                 <textarea
+                                    id="creator-lesson-content"
                                     wire:model="lessonContent"
                                     rows="5"
                                     placeholder="Tulis penjelasan materi secara jelas dan terstruktur di sini..."
@@ -1021,8 +953,9 @@ class extends Component {
                             </div>
 
                             <div>
-                                <label class="tut-label">URL Video YouTube</label>
+                                <label for="creator-lesson-video-url" class="tut-label">URL Video YouTube</label>
                                 <input
+                                    id="creator-lesson-video-url"
                                     wire:model="videoUrl"
                                     type="url"
                                     placeholder="https://www.youtube.com/watch?v=..."
@@ -1034,8 +967,9 @@ class extends Component {
                             </div>
 
                             <div>
-                                <label class="tut-label">Gambar / Infografis (JPG, PNG, WEBP maks. 2 MB)</label>
+                                <label for="creator-lesson-image" class="tut-label">Gambar / Infografis (JPG, PNG, WEBP maks. 2 MB)</label>
                                 <input
+                                    id="creator-lesson-image"
                                     wire:model="lessonImage"
                                     type="file"
                                     accept=".jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp"

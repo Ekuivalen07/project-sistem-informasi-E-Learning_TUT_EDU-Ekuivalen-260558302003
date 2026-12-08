@@ -1,14 +1,17 @@
 <?php
 
 use App\Models\Course;
+use App\Models\QuizAnswer;
 use Illuminate\Support\Facades\Auth;
-use Livewire\Component;
+use Illuminate\Support\Facades\DB;
 use Livewire\Attributes\Layout;
+use Livewire\Attributes\Locked;
 use Livewire\Attributes\Title;
+use Livewire\Component;
 
 new #[Layout('layouts.app')] #[Title('Quiz Management | TUT.EDU')]
 class extends Component {
-
+    #[Locked]
     public int $courseId;
 
     public string $quizTitle = '';
@@ -56,7 +59,22 @@ class extends Component {
 
         $quiz = $course->quizzes()->findOrFail($quizId);
 
-        $quiz->delete();
+        if ($quiz->attempts()->exists()) {
+            session()->flash('error', 'Quiz tidak dapat dihapus karena sudah memiliki riwayat pengerjaan peserta.');
+
+            return;
+        }
+
+        DB::transaction(function () use ($quiz): void {
+            $questionIds = $quiz->questions()->pluck('id');
+
+            if ($questionIds->isNotEmpty()) {
+                QuizAnswer::whereIn('question_id', $questionIds)->delete();
+                $quiz->questions()->delete();
+            }
+
+            $quiz->delete();
+        });
 
         session()->flash('success', 'Quiz berhasil dihapus.');
     }
@@ -125,6 +143,15 @@ class extends Component {
         </div>
     @endif
 
+    @if (session('error'))
+        <div class="mb-6 flex items-center gap-2.5 rounded-tut-md border border-red-200 bg-tut-danger-soft px-4 py-3 text-sm font-medium text-tut-danger">
+            <svg class="h-4 w-4 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M12 9v3.75m9-.75a9 9 0 11-18 0 9 9 0 0118 0zm-9 3.75h.008v.008H12v-.008z" />
+            </svg>
+            <span>{{ session('error') }}</span>
+        </div>
+    @endif
+
     {{-- CREATE QUIZ FORM --}}
     <section class="tut-card p-6">
         <div class="flex flex-wrap items-center justify-between gap-3 border-b border-tut-border pb-4">
@@ -138,8 +165,9 @@ class extends Component {
         <form wire:submit="saveQuiz" class="mt-5 space-y-4">
             <div class="grid gap-4 md:grid-cols-3">
                 <div class="md:col-span-2">
-                    <label class="tut-label">Judul Quiz *</label>
+                    <label for="admin-quiz-title" class="tut-label">Judul Quiz *</label>
                     <input
+                        id="admin-quiz-title"
                         wire:model="quizTitle"
                         type="text"
                         required
@@ -153,9 +181,10 @@ class extends Component {
                 </div>
 
                 <div>
-                    <label class="tut-label">Nilai Minimum Kelulusan (%) *</label>
+                    <label for="admin-quiz-passing-score" class="tut-label">Nilai Minimum Kelulusan (%) *</label>
                     <div class="relative">
                         <input
+                            id="admin-quiz-passing-score"
                             wire:model="passingScore"
                             type="number"
                             min="0"
@@ -173,8 +202,9 @@ class extends Component {
             </div>
 
             <div>
-                <label class="tut-label">Deskripsi Quiz</label>
+                <label for="admin-quiz-description" class="tut-label">Deskripsi Quiz</label>
                 <textarea
+                    id="admin-quiz-description"
                     wire:model="quizDescription"
                     rows="3"
                     placeholder="Jelaskan tujuan dan materi yang akan dievaluasi..."

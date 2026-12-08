@@ -1,17 +1,19 @@
 <?php
 
-use App\Models\Course;
 use App\Models\Chapter;
+use App\Models\Course;
 use App\Models\Lesson;
-use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Auth;
-use Illuminate\Validation\ValidationException;
-use Livewire\Component;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
 use Livewire\Attributes\Layout;
+use Livewire\Attributes\Locked;
 use Livewire\Attributes\Title;
+use Livewire\Component;
 
 new #[Layout('layouts.app')] #[Title('Kelola Kurikulum | TUT.EDU')]
 class extends Component {
+    #[Locked]
     public int $courseId;
     public ?int $selectedChapterId = null;
 
@@ -94,10 +96,52 @@ class extends Component {
         $chapter = Chapter::where('course_id', $this->courseId)
             ->findOrFail($chapterId);
 
-        DB::transaction(function () use ($chapter) {
+        $deletedImagePaths = [];
+
+        DB::transaction(function () use ($chapter, &$deletedImagePaths): void {
+            $lessonIds = $chapter->lessons()->pluck('id');
+            $deletedImagePaths = $chapter->lessons()
+                ->whereNotNull('image')
+                ->pluck('image')
+                ->all();
+
+            if ($lessonIds->isNotEmpty()) {
+                DB::table('progress')
+                    ->whereIn('lesson_id', $lessonIds)
+                    ->delete();
+            }
+
             Lesson::where('chapter_id', $chapter->id)->delete();
             $chapter->delete();
+
+            $remainingChapters = Chapter::where('course_id', $this->courseId)
+                ->orderBy('order')
+                ->orderBy('id')
+                ->lockForUpdate()
+                ->get();
+
+            foreach ($remainingChapters->values() as $index => $remaining) {
+                $expectedOrder = $index + 1;
+                if ((int) $remaining->order !== $expectedOrder) {
+                    $remaining->update(['order' => $expectedOrder]);
+                }
+            }
         });
+
+        foreach ($deletedImagePaths as $imagePath) {
+            if (! $imagePath || str_starts_with($imagePath, 'http://') || str_starts_with($imagePath, 'https://')) {
+                continue;
+            }
+
+            if (Lesson::where('image', $imagePath)->exists()) {
+                continue;
+            }
+
+            $normalized = ltrim((string) preg_replace('~^/?storage/~', '', trim($imagePath)), '/');
+            if ($normalized !== '') {
+                Storage::disk('public')->delete($normalized);
+            }
+        }
 
         if ($this->selectedChapterId === $chapterId) {
             $this->selectedChapterId = Chapter::where('course_id', $this->courseId)
@@ -196,8 +240,9 @@ class extends Component {
 
             <form wire:submit="saveChapter" class="mt-5 space-y-4">
                 <div>
-                    <label class="tut-label">Judul Chapter *</label>
+                    <label for="admin-chapter-title" class="tut-label">Judul Chapter *</label>
                     <input
+                        id="admin-chapter-title"
                         wire:model="chapterTitle"
                         required
                         placeholder="Contoh: Pengenalan HTML"
@@ -209,8 +254,9 @@ class extends Component {
                 </div>
 
                 <div>
-                    <label class="tut-label">Deskripsi</label>
+                    <label for="admin-chapter-description" class="tut-label">Deskripsi</label>
                     <textarea
+                        id="admin-chapter-description"
                         wire:model="chapterDescription"
                         rows="3"
                         placeholder="Penjelasan singkat chapter..."
@@ -242,8 +288,8 @@ class extends Component {
                 <form wire:submit="saveLesson" class="mt-5 space-y-4">
                     <div class="grid gap-4 sm:grid-cols-2">
                         <div>
-                            <label class="tut-label">Pilih Chapter *</label>
-                            <select wire:model="selectedChapterId" required class="tut-input">
+                            <label for="admin-selected-chapter" class="tut-label">Pilih Chapter *</label>
+                            <select id="admin-selected-chapter" wire:model="selectedChapterId" required class="tut-input">
                                 @foreach ($course->chapters as $chapter)
                                     <option value="{{ $chapter->id }}">
                                         {{ $loop->iteration }}. {{ $chapter->title }}
@@ -256,8 +302,9 @@ class extends Component {
                         </div>
 
                         <div>
-                            <label class="tut-label">Judul Lesson *</label>
+                            <label for="admin-lesson-title" class="tut-label">Judul Lesson *</label>
                             <input
+                                id="admin-lesson-title"
                                 wire:model="lessonTitle"
                                 required
                                 placeholder="Contoh: Struktur Dasar HTML"
@@ -270,8 +317,9 @@ class extends Component {
                     </div>
 
                     <div>
-                        <label class="tut-label">Isi Materi</label>
+                        <label for="admin-lesson-content" class="tut-label">Isi Materi</label>
                         <textarea
+                            id="admin-lesson-content"
                             wire:model="lessonContent"
                             rows="5"
                             placeholder="Tuliskan materi pembelajaran..."
@@ -283,8 +331,9 @@ class extends Component {
                     </div>
 
                     <div>
-                        <label class="tut-label">URL Video (Opsional)</label>
+                        <label for="admin-lesson-video-url" class="tut-label">URL Video (Opsional)</label>
                         <input
+                            id="admin-lesson-video-url"
                             wire:model="lessonVideoUrl"
                             type="url"
                             placeholder="https://www.youtube.com/watch?v=..."
@@ -296,8 +345,9 @@ class extends Component {
                     </div>
 
                     <div>
-                        <label class="tut-label">Kode Program (Opsional)</label>
+                        <label for="admin-lesson-code" class="tut-label">Kode Program (Opsional)</label>
                         <textarea
+                            id="admin-lesson-code"
                             wire:model="lessonCode"
                             rows="4"
                             placeholder="Tulis contoh kode di sini..."

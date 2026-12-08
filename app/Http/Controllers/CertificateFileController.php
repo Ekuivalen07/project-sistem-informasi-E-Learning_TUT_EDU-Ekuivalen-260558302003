@@ -15,8 +15,11 @@ class CertificateFileController extends Controller
     public function __invoke(string $username, int $certificate): Response
     {
         $profileUser = User::query()
-            ->select(['id', 'username'])
+            ->select(['id', 'username', 'status'])
             ->where('username', $username)
+            ->where(function ($query): void {
+                $query->whereNull('status')->orWhere('status', '!=', 'blocked');
+            })
             ->firstOrFail();
 
         $record = Certificate::query()
@@ -26,7 +29,7 @@ class CertificateFileController extends Controller
 
         $rawPath = str_replace('\\', '/', (string) $record->file);
         $relativePath = ltrim($rawPath, '/');
-        $expectedPrefix = 'certificates/' . $profileUser->id . '/';
+        $expectedPrefix = 'certificates/'.$profileUser->id.'/';
 
         // Cegah path traversal dan akses file di luar direktori pemilik profil
         abort_if(

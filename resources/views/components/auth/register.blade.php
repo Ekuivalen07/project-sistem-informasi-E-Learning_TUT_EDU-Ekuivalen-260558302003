@@ -3,12 +3,17 @@
 use App\Models\User;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\Rules\Password;
+use Illuminate\Validation\ValidationException;
+use Livewire\Attributes\Layout;
+use Livewire\Attributes\Title;
 use Livewire\Component;
 
-new class extends Component
+new #[Layout('layouts.app')] #[Title('Daftar Akun | TUT.EDU')]
+class extends Component
 {
     public string $name = '';
     public string $username = '';
@@ -18,6 +23,16 @@ new class extends Component
 
     public function register()
     {
+        $throttleKey = 'register:' . request()->ip();
+
+        if (RateLimiter::tooManyAttempts($throttleKey, 5)) {
+            $seconds = RateLimiter::availableIn($throttleKey);
+
+            throw ValidationException::withMessages([
+                'email' => "Terlalu banyak percobaan pendaftaran. Silakan coba lagi dalam {$seconds} detik.",
+            ]);
+        }
+
         $this->name = trim($this->name);
         $this->username = Str::lower(trim($this->username));
         $this->email = trim($this->email);
@@ -46,6 +61,8 @@ new class extends Component
             ]
         );
 
+        RateLimiter::hit($throttleKey, 60);
+
         $user = User::create([
             'name' => $validated['name'],
             'username' => $validated['username'],
@@ -71,7 +88,7 @@ new class extends Component
         <!-- Left Brand Panel -->
         <div class="tut-hero-surface relative hidden flex-col justify-between p-9 text-white md:col-span-5 md:flex">
             <div>
-                <a href="/" class="inline-flex items-center gap-2.5">
+                <a href="{{ route('home') }}" class="inline-flex items-center gap-2.5">
                     <div class="flex h-9 w-9 items-center justify-center rounded-xl bg-tut-accent font-mono text-sm font-bold text-tut-ink">
                         T.
                     </div>
@@ -114,7 +131,7 @@ new class extends Component
         <!-- Right Form Panel -->
         <div class="p-6 sm:p-10 md:col-span-7">
             <div class="flex items-center justify-between">
-                <a href="/" class="inline-flex items-center gap-1.5 text-xs font-medium text-tut-muted transition-colors hover:text-tut-primary">
+                <a href="{{ route('home') }}" class="inline-flex items-center gap-1.5 text-xs font-medium text-tut-muted transition-colors hover:text-tut-primary">
                     <svg class="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
                         <path stroke-linecap="round" stroke-linejoin="round" d="M10.5 19.5L3 12m0 0l7.5-7.5M3 12h18" />
                     </svg>
@@ -172,7 +189,7 @@ new class extends Component
                         3–50 karakter: huruf kecil, angka, underscore (_), atau hyphen (-).
                     </p>
                     @error('username')
-                        <p class="mt-1 text-xs font-medium text-tut-danger">{{ $message }}</p>
+                        <p class="mt-1.5 text-xs font-medium text-tut-danger">{{ $message }}</p>
                     @enderror
                 </div>
 

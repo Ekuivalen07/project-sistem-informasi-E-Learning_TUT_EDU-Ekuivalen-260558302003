@@ -72,9 +72,13 @@ class extends Component {
             ->withAvg('ratings', 'rating')
             ->withCount('ratings')
             ->where('status', 'published')
-            ->where(function ($query) {
-                $query->where('title', 'like', '%' . $this->search . '%')
-                    ->orWhere('description', 'like', '%' . $this->search . '%');
+            ->when(trim($this->search) !== '', function ($query) {
+                $escapedSearch = addcslashes(trim($this->search), '%_\\');
+
+                $query->where(function ($subQuery) use ($escapedSearch) {
+                    $subQuery->where('title', 'like', "%{$escapedSearch}%")
+                        ->orWhere('description', 'like', "%{$escapedSearch}%");
+                });
             })
             ->when($this->category !== '', function ($query) {
                 $query->where('category_id', $this->category);

@@ -188,14 +188,16 @@ class extends Component {
                 'course:id,title,slug,course_type,status',
             ])
             ->when($search !== '', function ($query) use ($search) {
-                $query->where(function ($subQuery) use ($search) {
-                    $subQuery->where('comment', 'like', "%{$search}%")
-                        ->orWhereHas('user', function ($userQuery) use ($search) {
-                            $userQuery->where('name', 'like', "%{$search}%")
-                                ->orWhere('username', 'like', "%{$search}%");
+                $escapedSearch = addcslashes($search, '%_\\');
+
+                $query->where(function ($subQuery) use ($escapedSearch) {
+                    $subQuery->where('comment', 'like', "%{$escapedSearch}%")
+                        ->orWhereHas('user', function ($userQuery) use ($escapedSearch) {
+                            $userQuery->where('name', 'like', "%{$escapedSearch}%")
+                                ->orWhere('username', 'like', "%{$escapedSearch}%");
                         })
-                        ->orWhereHas('course', function ($courseQuery) use ($search) {
-                            $courseQuery->where('title', 'like', "%{$search}%");
+                        ->orWhereHas('course', function ($courseQuery) use ($escapedSearch) {
+                            $courseQuery->where('title', 'like', "%{$escapedSearch}%");
                         });
                 });
             })

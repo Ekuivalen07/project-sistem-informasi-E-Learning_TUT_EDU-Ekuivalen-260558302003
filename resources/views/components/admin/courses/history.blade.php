@@ -2,12 +2,15 @@
 
 use App\Models\Course;
 use Illuminate\Support\Facades\Auth;
-use Livewire\Component;
 use Livewire\Attributes\Layout;
 use Livewire\Attributes\Title;
+use Livewire\Component;
+use Livewire\WithPagination;
 
 new #[Layout('layouts.app')] #[Title('Riwayat Review | TUT.EDU')]
 class extends Component {
+    use WithPagination;
+
     public string $statusFilter = 'all';
     public string $search = '';
 
@@ -16,9 +19,24 @@ class extends Component {
         abort_unless(Auth::user()?->role === 'admin', 403);
     }
 
+    public function updatingSearch(): void
+    {
+        $this->resetPage();
+    }
+
+    public function updatingStatusFilter(): void
+    {
+        $this->resetPage();
+    }
+
     public function render()
     {
-        $baseQuery = Course::whereIn('status', ['published', 'rejected']);
+        $baseQuery = Course::query()
+            ->where('course_type', 'community')
+            ->whereIn('status', ['published', 'rejected'])
+            ->whereHas('submissions', function ($query): void {
+                $query->whereIn('status', ['approved', 'rejected']);
+            });
 
         $totalPublished = (clone $baseQuery)
             ->where('status', 'published')
@@ -28,23 +46,31 @@ class extends Component {
             ->where('status', 'rejected')
             ->count();
 
-        $courses = Course::with(['creator', 'category'])
-            ->whereIn('status', ['published', 'rejected'])
+        $courses = (clone $baseQuery)
+            ->with([
+                'creator:id,name,username',
+                'category:id,name',
+                'submissions' => fn ($query) => $query
+                    ->whereIn('status', ['approved', 'rejected'])
+                    ->with('reviewer:id,name')
+                    ->latest('reviewed_at')
+                    ->latest('id'),
+            ])
             ->when($this->statusFilter !== 'all', function ($query) {
                 $query->where('status', $this->statusFilter);
             })
             ->when(trim($this->search) !== '', function ($query) {
-                $search = trim($this->search);
+                $escapedSearch = addcslashes(trim($this->search), '%_\\');
 
-                $query->where(function ($subQuery) use ($search) {
-                    $subQuery->where('title', 'like', "%{$search}%")
-                        ->orWhereHas('creator', function ($creatorQuery) use ($search) {
-                            $creatorQuery->where('name', 'like', "%{$search}%");
+                $query->where(function ($subQuery) use ($escapedSearch) {
+                    $subQuery->where('title', 'like', "%{$escapedSearch}%")
+                        ->orWhereHas('creator', function ($creatorQuery) use ($escapedSearch) {
+                            $creatorQuery->where('name', 'like', "%{$escapedSearch}%");
                         });
                 });
             })
             ->latest('updated_at')
-            ->get();
+            ->paginate(10);
 
         return view('components.admin.courses.history', [
             'courses' => $courses,
@@ -137,11 +163,15 @@ class extends Component {
     {{-- HISTORY LIST --}}
     <div class="mb-4 flex items-center justify-between">
         <h2 class="text-base font-bold text-tut-ink">Daftar Riwayat</h2>
-        <span class="font-mono text-xs text-tut-muted">{{ $courses->count() }} kelas ditemukan</span>
+        <span class="font-mono text-xs text-tut-muted">{{ $courses->total() }} kelas ditemukan</span>
     </div>
 
     <section class="space-y-4">
         @forelse ($courses as $course)
+            @php
+                $latestSubmission = $course->submissions->first();
+                $displayFeedback = $latestSubmission?->feedback ?: $course->rejection_reason;
+            @endphp
             <article wire:key="history-course-{{ $course->id }}" class="tut-card p-5 sm:p-6">
                 <div class="flex flex-col justify-between gap-5 md:flex-row">
                     <div class="min-w-0 flex-1">
@@ -171,14 +201,17 @@ class extends Component {
 
                         <p class="mt-1.5 text-xs text-tut-muted">
                             Pembuat: <strong class="font-semibold text-tut-ink">{{ $course->creator?->name ?? 'Pengguna tidak ditemukan' }}</strong>
-                            · Diperbarui: <span class="font-mono">{{ $course->updated_at?->format('d M Y, H:i') ?? '-' }}</span>
+                            @if ($latestSubmission?->reviewer)
+                                · Reviewer: <strong class="font-semibold text-tut-ink">{{ $latestSubmission->reviewer->name }}</strong>
+                            @endif
+                            · Diperbarui: <span class="font-mono">{{ ($latestSubmission?->reviewed_at ?? $course->updated_at)?->format('d M Y, H:i') ?? '-' }}</span>
                         </p>
 
                         @if ($course->status === 'rejected')
                             <div class="mt-4 rounded-xl border border-red-200 bg-tut-danger-soft/60 p-4 text-xs">
                                 <p class="font-semibold text-tut-danger">Alasan Penolakan</p>
                                 <p class="mt-1 whitespace-pre-line leading-relaxed text-tut-ink-soft">
-                                    {{ $course->rejection_reason ?: 'Tidak ada alasan penolakan yang tercatat.' }}
+                                    {{ $displayFeedback ?: 'Tidak ada alasan penolakan yang tercatat.' }}
                                 </p>
                             </div>
                         @else
@@ -207,5 +240,11 @@ class extends Component {
                 </p>
             </div>
         @endforelse
+
+        @if ($courses->hasPages())
+            <div class="pt-2">
+                {{ $courses->links() }}
+            </div>
+        @endif
     </section>
 </x-admin-shell>

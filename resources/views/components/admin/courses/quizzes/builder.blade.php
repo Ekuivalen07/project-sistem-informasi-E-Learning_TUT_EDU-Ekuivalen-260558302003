@@ -1,22 +1,24 @@
 <?php
 
 use App\Models\Quiz;
-use App\Models\QuizQuestion;
-use App\Models\QuizAnswer;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
-use Livewire\Component;
 use Livewire\Attributes\Layout;
+use Livewire\Attributes\Locked;
 use Livewire\Attributes\Title;
+use Livewire\Component;
 
 new #[Layout('layouts.app')] #[Title('Quiz Builder | TUT.EDU')]
 class extends Component {
-
+    #[Locked]
     public int $courseId;
+
+    #[Locked]
     public int $quizId;
 
     public string $question = '';
 
+    /** @var list<string> */
     public array $answers = [
         '',
         '',
@@ -27,6 +29,7 @@ class extends Component {
     public int $correctAnswer = 0;
 
     // Mode edit pertanyaan
+    #[Locked]
     public ?int $editingQuestionId = null;
 
     public function mount(int $course, int $quiz): void
@@ -45,6 +48,35 @@ class extends Component {
             ->findOrFail($this->quizId);
     }
 
+    public function addAnswerSlot(): void
+    {
+        abort_unless(Auth::user()?->role === 'admin', 403);
+
+        if (count($this->answers) >= 6) {
+            return;
+        }
+
+        $this->answers[] = '';
+    }
+
+    public function removeAnswerSlot(int $index): void
+    {
+        abort_unless(Auth::user()?->role === 'admin', 403);
+
+        if (count($this->answers) <= 2 || ! array_key_exists($index, $this->answers)) {
+            return;
+        }
+
+        unset($this->answers[$index]);
+        $this->answers = array_values($this->answers);
+
+        if ($this->correctAnswer === $index) {
+            $this->correctAnswer = 0;
+        } elseif ($this->correctAnswer > $index) {
+            $this->correctAnswer--;
+        }
+    }
+
     public function editQuestion(int $questionId): void
     {
         abort_unless(Auth::user()?->role === 'admin', 403);
@@ -52,30 +84,26 @@ class extends Component {
         $quiz = $this->getQuiz();
 
         $item = $quiz->questions()
-            ->with('answers')
+            ->with(['answers' => fn ($query) => $query->orderBy('sort_order')->orderBy('id')])
             ->findOrFail($questionId);
 
         $this->editingQuestionId = $item->id;
 
         $this->question = $item->question;
 
-        $orderedAnswers = $item->answers
-            ->sortBy('sort_order')
-            ->values();
+        $orderedAnswers = $item->answers->values();
+        $this->answers = $orderedAnswers->pluck('answer')->map(fn ($value) => (string) $value)->all();
 
-        $this->answers = [
-            $orderedAnswers[0]->answer ?? '',
-            $orderedAnswers[1]->answer ?? '',
-            $orderedAnswers[2]->answer ?? '',
-            $orderedAnswers[3]->answer ?? '',
-        ];
+        if (count($this->answers) < 2) {
+            $this->answers = array_pad($this->answers, 2, '');
+        }
 
-        $this->correctAnswer = max(
-            0,
-            (int) ($orderedAnswers->search(
-                fn ($answer) => $answer->is_correct
-            ) ?: 0)
+        $correctIndex = $orderedAnswers->search(
+            fn ($answer) => (bool) $answer->is_correct
         );
+
+        $this->correctAnswer = $correctIndex !== false ? (int) $correctIndex : 0;
+        $this->resetValidation();
     }
 
     public function cancelEdit(): void
@@ -95,19 +123,24 @@ class extends Component {
     {
         abort_unless(Auth::user()?->role === 'admin', 403);
 
+        $this->question = trim($this->question);
+        $this->answers = array_values(array_map(fn ($value) => trim((string) $value), $this->answers));
+        $maxCorrectIndex = max(0, count($this->answers) - 1);
+
         $data = $this->validate([
             'question' => ['required', 'string', 'max:5000'],
-            'answers' => ['required', 'array', 'size:4'],
+            'answers' => ['required', 'array', 'min:2', 'max:6'],
             'answers.*' => ['required', 'string', 'max:1000'],
-            'correctAnswer' => ['required', 'integer', 'between:0,3'],
+            'correctAnswer' => ['required', 'integer', 'min:0', "max:{$maxCorrectIndex}"],
+        ], [
+            'answers.min' => 'Minimal harus terdapat 2 pilihan jawaban.',
+            'answers.max' => 'Maksimal hanya diperbolehkan 6 pilihan jawaban.',
         ]);
 
         $quiz = $this->getQuiz();
 
-        DB::transaction(function () use ($quiz, $data) {
-
+        DB::transaction(function () use ($quiz, $data): void {
             if ($this->editingQuestionId !== null) {
-
                 $question = $quiz->questions()
                     ->findOrFail($this->editingQuestionId);
 
@@ -117,35 +150,42 @@ class extends Component {
 
                 $existingAnswers = $question->answers()
                     ->orderBy('sort_order')
-                    ->get();
+                    ->orderBy('id')
+                    ->get()
+                    ->values();
 
-                foreach ($data['answers'] as $index => $answer) {
+                foreach ($data['answers'] as $index => $answerText) {
+                    $payload = [
+                        'answer' => $answerText,
+                        'is_correct' => $index === (int) $data['correctAnswer'],
+                        'sort_order' => $index + 1,
+                    ];
 
                     $existingAnswer = $existingAnswers->get($index);
 
-                    if (! $existingAnswer) {
-                        throw new \RuntimeException(
-                            'Jumlah pilihan jawaban tidak sesuai.'
-                        );
+                    if ($existingAnswer) {
+                        $existingAnswer->update($payload);
+                    } else {
+                        $question->answers()->create($payload);
                     }
-
-                    $existingAnswer->update([
-                        'answer' => $answer,
-                        'is_correct' => $index === (int) $data['correctAnswer'],
-                    ]);
                 }
 
-            } else {
+                if ($existingAnswers->count() > count($data['answers'])) {
+                    $idsToDelete = $existingAnswers
+                        ->slice(count($data['answers']))
+                        ->pluck('id');
 
+                    $question->answers()->whereIn('id', $idsToDelete)->delete();
+                }
+            } else {
                 $question = $quiz->questions()->create([
                     'question' => $data['question'],
                     'sort_order' => ((int) $quiz->questions()->max('sort_order')) + 1,
                 ]);
 
-                foreach ($data['answers'] as $index => $answer) {
-
+                foreach ($data['answers'] as $index => $answerText) {
                     $question->answers()->create([
-                        'answer' => $answer,
+                        'answer' => $answerText,
                         'is_correct' => $index === (int) $data['correctAnswer'],
                         'sort_order' => $index + 1,
                     ]);
@@ -177,12 +217,22 @@ class extends Component {
 
         $quiz = $this->getQuiz();
 
+        if ($quiz->attempts()->exists()) {
+            session()->flash('error', 'Pertanyaan tidak dapat dihapus karena kuis sudah memiliki riwayat pengerjaan peserta.');
+
+            return;
+        }
+
         $question = $quiz->questions()->findOrFail($questionId);
 
-        DB::transaction(function () use ($question) {
+        DB::transaction(function () use ($question): void {
             $question->answers()->delete();
             $question->delete();
         });
+
+        if ($this->editingQuestionId === $questionId) {
+            $this->cancelEdit();
+        }
 
         session()->flash('success', 'Pertanyaan berhasil dihapus.');
     }
@@ -260,6 +310,15 @@ class extends Component {
         </div>
     @endif
 
+    @if (session('error'))
+        <div class="mb-6 flex items-center gap-2.5 rounded-tut-md border border-red-200 bg-tut-danger-soft px-4 py-3 text-sm font-medium text-tut-danger">
+            <svg class="h-4 w-4 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M12 9v3.75m9-.75a9 9 0 11-18 0 9 9 0 0118 0zm-9 3.75h.008v.008H12v-.008z" />
+            </svg>
+            <span>{{ session('error') }}</span>
+        </div>
+    @endif
+
     {{-- QUESTION CREATOR FORM --}}
     <section class="tut-card p-6 {{ $editingQuestionId ? 'ring-2 ring-tut-primary/20' : '' }}">
         <div class="flex items-center justify-between gap-3 border-b border-tut-border pb-4">
@@ -276,8 +335,9 @@ class extends Component {
 
         <form wire:submit="saveQuestion" class="mt-5 space-y-5">
             <div>
-                <label class="tut-label">Isi Pertanyaan *</label>
+                <label for="admin-question-text" class="tut-label">Isi Pertanyaan *</label>
                 <textarea
+                    id="admin-question-text"
                     wire:model="question"
                     rows="3"
                     required
@@ -290,11 +350,22 @@ class extends Component {
             </div>
 
             <div>
-                <div class="mb-3">
-                    <h3 class="text-sm font-bold text-tut-ink">Pilihan Jawaban</h3>
-                    <p class="text-xs text-tut-muted">
-                        Isi keempat pilihan (A–D) dan tandai satu jawaban sebagai kunci yang benar.
-                    </p>
+                <div class="mb-3 flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                        <h3 class="text-sm font-bold text-tut-ink">Pilihan Jawaban (2–6 Opsi)</h3>
+                        <p class="text-xs text-tut-muted">
+                            Isi 2 hingga 6 pilihan jawaban dan tandai satu jawaban sebagai kunci yang benar.
+                        </p>
+                    </div>
+                    @if (count($answers) < 6)
+                        <button
+                            type="button"
+                            wire:click="addAnswerSlot"
+                            class="tut-btn-secondary px-3 py-1.5 text-xs"
+                        >
+                            + Tambah Pilihan
+                        </button>
+                    @endif
                 </div>
 
                 <div class="grid gap-3 md:grid-cols-2">
@@ -312,13 +383,26 @@ class extends Component {
                                 </span>
 
                                 <input
+                                    id="admin-answer-{{ $index }}"
                                     wire:model="answers.{{ $index }}"
                                     type="text"
                                     required
                                     maxlength="1000"
                                     placeholder="Masukkan pilihan {{ chr(65 + $index) }}"
+                                    aria-label="Pilihan jawaban {{ chr(65 + $index) }}"
                                     class="tut-input min-w-0 flex-1"
                                 >
+
+                                @if (count($answers) > 2)
+                                    <button
+                                        type="button"
+                                        wire:click="removeAnswerSlot({{ $index }})"
+                                        class="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-red-200 bg-tut-danger-soft text-xs font-bold text-tut-danger hover:bg-red-100"
+                                        aria-label="Hapus pilihan {{ chr(65 + $index) }}"
+                                    >
+                                        &times;
+                                    </button>
+                                @endif
                             </div>
 
                             @error('answers.' . $index)

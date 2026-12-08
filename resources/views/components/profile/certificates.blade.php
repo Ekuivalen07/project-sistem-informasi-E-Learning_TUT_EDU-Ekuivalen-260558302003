@@ -7,6 +7,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Livewire\Attributes\Layout;
+use Livewire\Attributes\Locked;
 use Livewire\Attributes\Title;
 use Livewire\Component;
 use Livewire\WithFileUploads;
@@ -23,8 +24,10 @@ class extends Component {
 
     public $certificateFile = null;
 
+    #[Locked]
     public ?int $editingId = null;
 
+    #[Locked]
     public ?int $confirmDeleteId = null;
 
     public function mount(): void

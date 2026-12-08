@@ -5,6 +5,7 @@ use App\Models\Course;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Livewire\Attributes\Layout;
+use Livewire\Attributes\Locked;
 use Livewire\Attributes\Title;
 use Livewire\Component;
 use Livewire\WithPagination;
@@ -21,8 +22,10 @@ class extends Component {
 
     public string $categoryFilter = '';
 
+    #[Locked]
     public ?int $confirmingCourseId = null;
 
+    #[Locked]
     public string $confirmingAction = '';
 
     public function mount(): void
@@ -164,12 +167,12 @@ class extends Component {
             ])
             ->withCount('enrollments')
             ->when(trim($this->search) !== '', function ($query) {
-                $search = trim($this->search);
+                $escapedSearch = addcslashes(trim($this->search), '%_\\');
 
-                $query->where(function ($subQuery) use ($search) {
-                    $subQuery->where('title', 'like', "%{$search}%")
-                        ->orWhereHas('creator', function ($creatorQuery) use ($search) {
-                            $creatorQuery->where('name', 'like', "%{$search}%");
+                $query->where(function ($subQuery) use ($escapedSearch) {
+                    $subQuery->where('title', 'like', "%{$escapedSearch}%")
+                        ->orWhereHas('creator', function ($creatorQuery) use ($escapedSearch) {
+                            $creatorQuery->where('name', 'like', "%{$escapedSearch}%");
                         });
                 });
             })

@@ -13,8 +13,8 @@ new class extends Component
         int $quiz,
         QuizAttempt $attempt
     ): void {
-        // Pastikan hanya User yang dapat mengakses halaman Review.
-        abort_unless(Auth::user()?->role === 'user', 403);
+        // Pastikan pengguna sudah login dan merupakan pemilik attempt.
+        abort_unless(Auth::check(), 403);
 
         // Validasi kepemilikan dan kecocokan kelas serta Quiz.
         $this->attempt = QuizAttempt::query()

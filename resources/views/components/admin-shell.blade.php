@@ -69,7 +69,11 @@
     ];
 @endphp
 
-<div class="min-h-screen bg-tut-background text-tut-ink">
+<div
+    x-data="{ mobileDrawerOpen: false }"
+    @keydown.escape.window="mobileDrawerOpen = false"
+    class="min-h-screen bg-tut-background text-tut-ink"
+>
     {{-- MOBILE TOP BAR --}}
     <header class="sticky top-0 z-30 flex h-16 items-center justify-between border-b border-tut-border bg-tut-surface/95 px-4 backdrop-blur-md lg:hidden">
         <a href="{{ route('admin.dashboard') }}" class="flex items-center gap-2.5">
@@ -88,7 +92,9 @@
 
         <button
             type="button"
-            onclick="document.getElementById('admin-mobile-drawer').classList.toggle('hidden')"
+            @click="mobileDrawerOpen = !mobileDrawerOpen"
+            :aria-expanded="mobileDrawerOpen.toString()"
+            aria-controls="admin-mobile-drawer"
             class="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-tut-border bg-tut-surface text-tut-ink-soft hover:bg-tut-surface-subtle"
             aria-label="Toggle menu admin"
         >
@@ -99,10 +105,19 @@
     </header>
 
     {{-- MOBILE DRAWER --}}
-    <div id="admin-mobile-drawer" class="fixed inset-0 z-50 hidden lg:hidden">
+    <div
+        id="admin-mobile-drawer"
+        x-cloak
+        x-show="mobileDrawerOpen"
+        x-transition.opacity
+        role="dialog"
+        aria-modal="true"
+        aria-label="Menu Navigasi Admin"
+        class="fixed inset-0 z-50 lg:hidden"
+    >
         <div
             class="fixed inset-0 bg-slate-950/50 backdrop-blur-xs"
-            onclick="document.getElementById('admin-mobile-drawer').classList.add('hidden')"
+            @click="mobileDrawerOpen = false"
         ></div>
 
         <aside class="relative flex h-full w-72 max-w-[85vw] flex-col border-r border-tut-border bg-tut-surface shadow-xl">
@@ -115,7 +130,7 @@
                 </a>
                 <button
                     type="button"
-                    onclick="document.getElementById('admin-mobile-drawer').classList.add('hidden')"
+                    @click="mobileDrawerOpen = false"
                     class="rounded-lg p-1.5 text-tut-muted hover:bg-tut-surface-subtle"
                     aria-label="Tutup menu"
                 >

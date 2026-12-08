@@ -257,14 +257,14 @@ class GeminiChatService
             return [
                 'ok' => false,
                 'status' => null,
-                'error' => 'Respons dari layanan TUT AI kosong atau tidak valid. Pertanyaanmu tetap tersimpan — silakan coba kirim ulang pertanyaanmu.',
+                'error' => 'Respons dari layanan TUT AI kosong atau tidak valid. Teks pertanyaanmu masih ada di kolom input — silakan coba kirim ulang.',
             ];
         }
 
         return [
             'ok' => false,
             'status' => null,
-            'error' => 'Gagal terhubung ke layanan TUT AI setelah percobaan ulang (koneksi timeout atau gangguan jaringan). Pertanyaanmu tetap tersimpan — silakan coba beberapa saat lagi.',
+            'error' => 'Gagal terhubung ke layanan TUT AI setelah percobaan ulang (koneksi timeout atau gangguan jaringan). Teks pertanyaanmu masih ada di kolom input — silakan coba beberapa saat lagi.',
         ];
     }
 
@@ -292,11 +292,11 @@ class GeminiChatService
     private function formatErrorMessage(int $status): string
     {
         return match (true) {
-            $status === 503 => 'Layanan TUT AI tidak dapat memproses permintaan saat ini karena server Gemini AI sedang mengalami lonjakan permintaan sementara (Status HTTP 503). Sistem telah mencoba ulang secara otomatis. Pertanyaanmu tetap tersimpan — silakan kirim ulang beberapa saat lagi.',
-            $status === 429 => 'Batas permintaan layanan TUT AI sedang tercapai / rate limit (Status HTTP 429). Pertanyaanmu tetap tersimpan — silakan tunggu sebentar lalu coba kembali.',
+            $status === 503 => 'Layanan TUT AI tidak dapat memproses permintaan saat ini karena server Gemini AI sedang mengalami lonjakan permintaan sementara (Status HTTP 503). Sistem telah mencoba ulang secara otomatis. Teks pertanyaanmu masih ada di kolom input — silakan kirim ulang beberapa saat lagi.',
+            $status === 429 => 'Batas permintaan layanan TUT AI sedang tercapai / rate limit (Status HTTP 429). Teks pertanyaanmu masih ada di kolom input — silakan tunggu sebentar lalu coba kembali.',
             in_array($status, [401, 403], true) => "Konfigurasi akses layanan TUT AI ditolak oleh penyedia API (Status HTTP {$status}). Silakan hubungi Administrator.",
             $status === 404 => 'Model AI yang dikonfigurasi pada server tidak tersedia (Status HTTP 404). Silakan hubungi Administrator.',
-            default => "Layanan TUT AI tidak dapat memproses permintaan saat ini (Status HTTP {$status}). Pertanyaanmu tetap tersimpan — silakan coba kembali.",
+            default => "Layanan TUT AI tidak dapat memproses permintaan saat ini (Status HTTP {$status}). Teks pertanyaanmu masih ada di kolom input — silakan coba kembali.",
         };
     }
 

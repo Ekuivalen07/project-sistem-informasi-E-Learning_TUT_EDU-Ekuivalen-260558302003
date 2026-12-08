@@ -1,205 +1,4 @@
-@php
-    use App\Models\User;
-    use App\Models\Course;
-    use App\Models\Enrollment;
-    use Illuminate\Support\Facades\DB;
-    use Carbon\Carbon;
-
-    abort_unless(auth()->check() && auth()->user()->role === 'admin', 403);
-
-    // ==========================================
-    // STATISTIK PENGGUNA (AGREGASI TUNGGAL)
-    // ==========================================
-    $userAggregates = User::query()
-        ->selectRaw("
-            COUNT(*) as total_registered,
-            SUM(CASE WHEN role = 'user' THEN 1 ELSE 0 END) as total_users,
-            SUM(CASE WHEN role = 'admin' THEN 1 ELSE 0 END) as total_admins
-        ")
-        ->first();
-
-    $totalRegisteredUsers = (int) ($userAggregates->total_registered ?? 0);
-    $totalUsers = (int) ($userAggregates->total_users ?? 0);
-    $totalAdmins = (int) ($userAggregates->total_admins ?? 0);
-
-    // ==========================================
-    // STATISTIK KELAS & ANTREAN REVIEW (AGREGASI TUNGGAL)
-    // ==========================================
-    $courseAggregates = Course::query()
-        ->selectRaw("
-            COUNT(*) as total_courses,
-            SUM(CASE WHEN status = 'draft' THEN 1 ELSE 0 END) as total_draft,
-            SUM(CASE WHEN status = 'pending' THEN 1 ELSE 0 END) as total_pending,
-            SUM(CASE WHEN status = 'published' THEN 1 ELSE 0 END) as total_published,
-            SUM(CASE WHEN status = 'rejected' THEN 1 ELSE 0 END) as total_rejected,
-            SUM(CASE WHEN status = 'published' AND course_type = 'official' THEN 1 ELSE 0 END) as published_official,
-            SUM(CASE WHEN status = 'published' AND course_type = 'community' THEN 1 ELSE 0 END) as published_community,
-            SUM(CASE WHEN status = 'pending' AND course_type = 'community' THEN 1 ELSE 0 END) as pending_review_queue
-        ")
-        ->first();
-
-    $totalCourses = (int) ($courseAggregates->total_courses ?? 0);
-    $totalDraft = (int) ($courseAggregates->total_draft ?? 0);
-    $totalPending = (int) ($courseAggregates->total_pending ?? 0);
-    $totalPublished = (int) ($courseAggregates->total_published ?? 0);
-    $totalRejected = (int) ($courseAggregates->total_rejected ?? 0);
-    $publishedOfficial = (int) ($courseAggregates->published_official ?? 0);
-    $publishedCommunity = (int) ($courseAggregates->published_community ?? 0);
-    $pendingReviewQueue = (int) ($courseAggregates->pending_review_queue ?? 0);
-
-    $officialSharePercent = $totalPublished > 0
-        ? (int) round(($publishedOfficial / $totalPublished) * 100)
-        : 0;
-    $communitySharePercent = $totalPublished > 0
-        ? max(0, 100 - $officialSharePercent)
-        : 0;
-
-    // ==========================================
-    // STATISTIK ENROLLMENT
-    // ==========================================
-    $totalEnrollments = Enrollment::count();
-
-    // ==========================================
-    // LIMA PENGGUNA TERBARU
-    // ==========================================
-    $recentUsers = User::latest()->take(5)->get();
-
-    // ==========================================
-    // FILTER PERIODE ANALYTICS
-    // ==========================================
-    $allowedPeriods = ['7d', '30d', '6m', '12m', 'all'];
-
-    $period = request()->query('period', '12m');
-
-    if (! in_array($period, $allowedPeriods, true)) {
-        $period = '12m';
-    }
-
-    $endDate = Carbon::now();
-
-    if ($period === '7d') {
-        $startDate = $endDate->copy()->subDays(6)->startOfDay();
-        $groupFormat = '%Y-%m-%d';
-        $labelFormat = 'd M';
-    } elseif ($period === '30d') {
-        $startDate = $endDate->copy()->subDays(29)->startOfDay();
-        $groupFormat = '%Y-%m-%d';
-        $labelFormat = 'd M';
-    } elseif ($period === '6m') {
-        $startDate = $endDate->copy()->subMonths(5)->startOfMonth();
-        $groupFormat = '%Y-%m';
-        $labelFormat = 'M Y';
-    } elseif ($period === '12m') {
-        $startDate = $endDate->copy()->subMonths(11)->startOfMonth();
-        $groupFormat = '%Y-%m';
-        $labelFormat = 'M Y';
-    } else {
-        $firstUser = User::min('created_at');
-        $firstCourse = Course::min('created_at');
-        $firstEnrollment = Enrollment::min('enrolled_at');
-
-        $firstDates = collect([
-            $firstUser,
-            $firstCourse,
-            $firstEnrollment,
-        ])->filter();
-
-        $startDate = $firstDates->isNotEmpty()
-            ? Carbon::parse($firstDates->min())->startOfMonth()
-            : $endDate->copy()->startOfMonth();
-
-        $groupFormat = '%Y-%m';
-        $labelFormat = 'M Y';
-    }
-
-    // ==========================================
-    // MEMBUAT LABEL PERIODE
-    // ==========================================
-    $months = collect();
-    $cursor = $startDate->copy();
-
-    if ($period === '7d' || $period === '30d') {
-        while ($cursor->lte($endDate)) {
-            $months->push([
-                'key' => $cursor->format('Y-m-d'),
-                'label' => $cursor->translatedFormat($labelFormat),
-            ]);
-
-            $cursor->addDay();
-        }
-    } else {
-        while ($cursor->lte($endDate)) {
-            $months->push([
-                'key' => $cursor->format('Y-m'),
-                'label' => $cursor->translatedFormat($labelFormat),
-            ]);
-
-            $cursor->addMonth();
-        }
-    }
-
-    $chartLabels = $months->pluck('label')->all();
-
-    $userGrowthData = DB::table('users')
-        ->selectRaw("DATE_FORMAT(created_at, '{$groupFormat}') as period, COUNT(*) as total")
-        ->whereBetween('created_at', [$startDate, $endDate])
-        ->groupBy('period')
-        ->pluck('total', 'period');
-
-    $courseGrowthData = DB::table('courses')
-        ->selectRaw("DATE_FORMAT(created_at, '{$groupFormat}') as period, COUNT(*) as total")
-        ->whereBetween('created_at', [$startDate, $endDate])
-        ->groupBy('period')
-        ->pluck('total', 'period');
-
-    $enrollmentGrowthData = DB::table('enrollments')
-        ->selectRaw("DATE_FORMAT(enrolled_at, '{$groupFormat}') as period, COUNT(*) as total")
-        ->whereBetween('enrolled_at', [$startDate, $endDate])
-        ->groupBy('period')
-        ->pluck('total', 'period');
-
-    $userGrowth = $months->map(
-        fn ($item) => (int) ($userGrowthData[$item['key']] ?? 0)
-    )->all();
-
-    $courseGrowth = $months->map(
-        fn ($item) => (int) ($courseGrowthData[$item['key']] ?? 0)
-    )->all();
-
-    $enrollmentGrowth = $months->map(
-        fn ($item) => (int) ($enrollmentGrowthData[$item['key']] ?? 0)
-    )->all();
-
-    $courseStatusLabels = [
-        'Draft',
-        'Pending',
-        'Published',
-        'Rejected',
-    ];
-
-    $courseStatusData = [
-        $totalDraft,
-        $totalPending,
-        $totalPublished,
-        $totalRejected,
-    ];
-@endphp
-
-<!DOCTYPE html>
-<html lang="id" class="h-full">
-<head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <meta name="csrf-token" content="{{ csrf_token() }}">
-    <meta name="theme-color" content="#FDFBF7">
-    <title>Admin Dashboard | TUT.EDU</title>
-
-    @vite(['resources/css/app.css', 'resources/js/app.js'])
-    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
-</head>
-
-<body class="min-h-screen overflow-x-hidden bg-tut-background font-sans text-tut-ink antialiased">
-
+@component('layouts.app', ['title' => 'Admin Dashboard | TUT.EDU'])
 <x-admin-shell>
 
     {{-- HERO HEADER --}}
@@ -478,7 +277,7 @@
                 <h3 class="text-sm font-bold text-tut-ink">User Growth</h3>
                 <p class="mb-4 text-xs text-tut-muted">Jumlah pengguna baru pada periode terpilih.</p>
                 <div class="relative h-64">
-                    <canvas id="userGrowthChart"></canvas>
+                    <canvas id="userGrowthChart" role="img" aria-label="Grafik pertumbuhan pengguna baru periode {{ strtoupper($period) }}. Total {{ array_sum($userGrowth) }} pengguna baru."></canvas>
                 </div>
             </div>
 
@@ -486,7 +285,7 @@
                 <h3 class="text-sm font-bold text-tut-ink">Course Growth</h3>
                 <p class="mb-4 text-xs text-tut-muted">Jumlah kelas baru yang dibuat pada periode terpilih.</p>
                 <div class="relative h-64">
-                    <canvas id="courseGrowthChart"></canvas>
+                    <canvas id="courseGrowthChart" role="img" aria-label="Grafik pertumbuhan kelas baru periode {{ strtoupper($period) }}. Total {{ array_sum($courseGrowth) }} kelas baru."></canvas>
                 </div>
             </div>
 
@@ -494,7 +293,7 @@
                 <h3 class="text-sm font-bold text-tut-ink">Enrollment Growth</h3>
                 <p class="mb-4 text-xs text-tut-muted">Jumlah pendaftaran peserta kelas pada periode terpilih.</p>
                 <div class="relative h-64">
-                    <canvas id="enrollmentGrowthChart"></canvas>
+                    <canvas id="enrollmentGrowthChart" role="img" aria-label="Grafik pertumbuhan enrollment peserta periode {{ strtoupper($period) }}. Total {{ array_sum($enrollmentGrowth) }} enrollment baru."></canvas>
                 </div>
             </div>
 
@@ -502,7 +301,7 @@
                 <h3 class="text-sm font-bold text-tut-ink">Course Status Distribution</h3>
                 <p class="mb-4 text-xs text-tut-muted">Perbandingan status seluruh kelas di platform.</p>
                 <div class="relative mx-auto h-64 max-w-xs">
-                    <canvas id="courseStatusChart"></canvas>
+                    <canvas id="courseStatusChart" role="img" aria-label="Grafik distribusi status kelas: Draft {{ $totalDraft }}, Pending {{ $totalPending }}, Published {{ $totalPublished }}, Rejected {{ $totalRejected }}."></canvas>
                 </div>
             </div>
         </div>
@@ -623,8 +422,14 @@
 
 </x-admin-shell>
 
+@push('scripts')
+<script src="https://cdn.jsdelivr.net/npm/chart.js" defer></script>
 <script>
     document.addEventListener('DOMContentLoaded', function () {
+        if (typeof Chart === 'undefined') {
+            return;
+        }
+
         const chartLabels = @json($chartLabels);
 
         Chart.defaults.font.family = "'Instrument Sans', ui-sans-serif, system-ui, sans-serif";
@@ -744,6 +549,5 @@
         });
     });
 </script>
-
-</body>
-</html>
+@endpush
+@endcomponent
