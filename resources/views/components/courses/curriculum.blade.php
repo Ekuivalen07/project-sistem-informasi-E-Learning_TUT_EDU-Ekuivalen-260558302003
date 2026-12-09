@@ -640,6 +640,7 @@ class extends Component {
                     <a
                         href="{{ route('courses.show', ['course' => $course->id]) }}"
                         target="_blank"
+                        rel="noopener noreferrer"
                         class="tut-btn-secondary py-2.5 text-xs"
                     >
                         <span>Preview Kelas</span>
@@ -1019,8 +1020,9 @@ class extends Component {
                             </div>
 
                             <div>
-                                <label class="tut-label">Kode Program</label>
+                                <label for="creator-lesson-code" class="tut-label">Kode Program</label>
                                 <textarea
+                                    id="creator-lesson-code"
                                     wire:model="lessonCode"
                                     rows="5"
                                     placeholder="Tulis contoh kode program..."

@@ -2,8 +2,7 @@
 
 use App\Http\Controllers\AdminAnalyticsController;
 use App\Http\Controllers\CertificateFileController;
-use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Auth;
+use App\Http\Controllers\LogoutController;
 use Illuminate\Support\Facades\Route;
 
 Route::view('/', 'welcome')->name('home');
@@ -22,13 +21,9 @@ Route::middleware('guest')->group(function (): void {
         ->name('password.reset');
 });
 
-Route::post('/logout', function (Request $request) {
-    Auth::logout();
-    $request->session()->invalidate();
-    $request->session()->regenerateToken();
-
-    return redirect()->route('login');
-})->middleware('auth')->name('logout');
+Route::post('/logout', LogoutController::class)
+    ->middleware('auth')
+    ->name('logout');
 
 Route::livewire('/courses/{course}', 'courses.show')
     ->whereNumber('course')

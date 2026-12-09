@@ -825,8 +825,9 @@ class extends Component {
 
                     <form wire:submit="saveQuiz" class="mt-5 space-y-4">
                         <div>
-                            <label class="tut-label">Judul Kuis *</label>
+                            <label for="creator-quiz-title" class="tut-label">Judul Kuis *</label>
                             <input
+                                id="creator-quiz-title"
                                 wire:model="quizTitle"
                                 type="text"
                                 placeholder="Contoh: Evaluasi Dasar Laravel"
@@ -838,8 +839,9 @@ class extends Component {
                         </div>
 
                         <div>
-                            <label class="tut-label">Deskripsi Kuis</label>
+                            <label for="creator-quiz-description" class="tut-label">Deskripsi Kuis</label>
                             <textarea
+                                id="creator-quiz-description"
                                 wire:model="quizDescription"
                                 rows="3"
                                 placeholder="Ringkasan materi yang diujikan..."
@@ -851,8 +853,9 @@ class extends Component {
                         </div>
 
                         <div>
-                            <label class="tut-label">Passing Score (0 - 100) *</label>
+                            <label for="creator-quiz-passing-score" class="tut-label">Passing Score (0 - 100) *</label>
                             <input
+                                id="creator-quiz-passing-score"
                                 wire:model="passingScore"
                                 type="number"
                                 step="0.01"
@@ -987,8 +990,9 @@ class extends Component {
                             </div>
 
                             <div class="mt-4">
-                                <label class="tut-label">Pertanyaan *</label>
+                                <label for="creator-question-text" class="tut-label">Pertanyaan *</label>
                                 <textarea
+                                    id="creator-question-text"
                                     wire:model="questionText"
                                     rows="3"
                                     placeholder="Tulis pertanyaan kuis di sini..."

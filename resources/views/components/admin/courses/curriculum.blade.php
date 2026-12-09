@@ -199,6 +199,7 @@ class extends Component {
             <a
                 href="{{ route('courses.show', ['course' => $courseId]) }}"
                 target="_blank"
+                rel="noopener noreferrer"
                 class="tut-btn-secondary py-2 text-xs"
             >
                 Lihat Kelas ↗

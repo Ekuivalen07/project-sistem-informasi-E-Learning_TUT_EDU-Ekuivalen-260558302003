@@ -171,6 +171,7 @@ class extends Component {
                 <a
                     href="{{ route('profile.show', ['username' => $user->username]) }}"
                     target="_blank"
+                    rel="noopener noreferrer"
                     class="tut-btn-secondary shrink-0 py-2 text-xs"
                 >
                     Lihat Profil Publik ↗

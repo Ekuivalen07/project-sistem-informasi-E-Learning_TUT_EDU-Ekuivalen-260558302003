@@ -463,8 +463,9 @@ class extends Component
 
                 <form wire:submit="createCategory" class="space-y-4 p-6">
                     <div>
-                        <label class="tut-label">Category Name *</label>
+                        <label for="create-category-name" class="tut-label">Category Name *</label>
                         <input
+                            id="create-category-name"
                             type="text"
                             wire:model="name"
                             placeholder="Contoh: Web Development"
@@ -476,8 +477,9 @@ class extends Component
                     </div>
 
                     <div>
-                        <label class="tut-label">Slug *</label>
+                        <label for="create-category-slug" class="tut-label">Slug *</label>
                         <input
+                            id="create-category-slug"
                             type="text"
                             wire:model="slug"
                             placeholder="web-development"
@@ -492,8 +494,9 @@ class extends Component
                     </div>
 
                     <div>
-                        <label class="tut-label">Description</label>
+                        <label for="create-category-description" class="tut-label">Description</label>
                         <textarea
+                            id="create-category-description"
                             wire:model="description"
                             rows="3"
                             placeholder="Jelaskan cakupan kategori ini..."
@@ -547,8 +550,9 @@ class extends Component
 
                 <form wire:submit="updateCategory" class="space-y-4 p-6">
                     <div>
-                        <label class="tut-label">Category Name *</label>
+                        <label for="edit-category-name" class="tut-label">Category Name *</label>
                         <input
+                            id="edit-category-name"
                             type="text"
                             wire:model="name"
                             placeholder="Category name"
@@ -560,8 +564,9 @@ class extends Component
                     </div>
 
                     <div>
-                        <label class="tut-label">Slug *</label>
+                        <label for="edit-category-slug" class="tut-label">Slug *</label>
                         <input
+                            id="edit-category-slug"
                             type="text"
                             wire:model="slug"
                             placeholder="category-slug"
@@ -576,8 +581,9 @@ class extends Component
                     </div>
 
                     <div>
-                        <label class="tut-label">Description</label>
+                        <label for="edit-category-description" class="tut-label">Description</label>
                         <textarea
+                            id="edit-category-description"
                             wire:model="description"
                             rows="3"
                             placeholder="Jelaskan kategori ini..."

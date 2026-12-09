@@ -321,7 +321,8 @@ class extends Component {
             ])
             ->withCount('enrollments')
             ->when(trim($this->search) !== '', function ($query) {
-                $query->where('title', 'like', '%' . trim($this->search) . '%');
+                $escapedSearch = addcslashes(trim($this->search), '%_\\');
+                $query->where('title', 'like', "%{$escapedSearch}%");
             })
             ->when(in_array($this->statusFilter, ['draft', 'published', 'archived'], true), function ($query) {
                 $query->where('status', $this->statusFilter);

@@ -2,14 +2,17 @@
 
 use App\Models\Quiz;
 use Illuminate\Support\Facades\Auth;
-use Livewire\Component;
 use Livewire\Attributes\Layout;
+use Livewire\Attributes\Locked;
 use Livewire\Attributes\Title;
+use Livewire\Component;
 
 new #[Layout('layouts.app')] #[Title('Preview Quiz | TUT.EDU')]
 class extends Component {
-
+    #[Locked]
     public int $courseId;
+
+    #[Locked]
     public int $quizId;
 
     public int $currentQuestionIndex = 0;
@@ -40,6 +43,8 @@ class extends Component {
 
     public function goToQuestion(int $index): void
     {
+        abort_unless(Auth::user()?->role === 'admin', 403);
+
         $quiz = $this->getQuiz();
 
         if ($index < 0 || $index >= $quiz->questions->count()) {
@@ -51,6 +56,8 @@ class extends Component {
 
     public function previousQuestion(): void
     {
+        abort_unless(Auth::user()?->role === 'admin', 403);
+
         if ($this->currentQuestionIndex > 0) {
             $this->currentQuestionIndex--;
         }
@@ -58,6 +65,8 @@ class extends Component {
 
     public function nextQuestion(): void
     {
+        abort_unless(Auth::user()?->role === 'admin', 403);
+
         $quiz = $this->getQuiz();
 
         if ($this->currentQuestionIndex < $quiz->questions->count() - 1) {
@@ -67,6 +76,8 @@ class extends Component {
 
     public function render()
     {
+        abort_unless(Auth::user()?->role === 'admin', 403);
+
         $quiz = $this->getQuiz();
 
         $questions = $quiz->questions;
